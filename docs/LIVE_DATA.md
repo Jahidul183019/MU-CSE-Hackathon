@@ -106,7 +106,7 @@ Behaviour with and without a model:
 
 ## Real-life cases: every seed as an exporter would send it
 
-`tools/make_live_cases.py` turns each of the 19 seed scenarios and variants into the files a real pipeline produces, and adds 12 stress cases (I, K, M and O each with scrape gaps, a process restart and lost traces). Each case is in `postman/data/cases/<case>/`: drop its files on the console's **Live data** page, or run them all with Postman.
+`tools/make_live_cases.py` turns each of the 19 seed scenarios and variants into the files a real pipeline produces, and adds 12 stress cases (I, K, M and O each with scrape gaps, a process restart and lost traces). All 31 run with Postman (`postman/data/`, gitignored). For the console, **8 one-file cases** with a different story each are in `backend/testdata/live-upload/` (see its README: file, Expect value, verdict); all 8 measured MATCH 17/17 through the upload path.
 
 What every case carries; none of it may change the verdict:
 - the window ends at "now", change times use `+06:00` offsets, and metric samples mix unix seconds, unix milliseconds and RFC 3339;

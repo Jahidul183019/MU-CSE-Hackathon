@@ -186,12 +186,68 @@ def realistic(doc: dict, rng: random.Random, now: datetime, stress: str | None) 
     return files, allowed, planted
 
 
+# The judge set: one file per case, eight different stories (python tools/make_live_cases.py --judge).
+JUDGE = [
+    ("01-pool-overflow", "I", "Headline: ledger http1MaxPendingRequests 1024 -> 10 found among 4 sources; look-alikes ruled out"),
+    ("02-app-error-configmap", "K", "Application error caused by a ConfigMap change, found outside Git (k8s_audit)"),
+    ("03-no-healthy-upstream", "variant:outlier-full", "A different mechanism: outlier ejection left no healthy endpoint"),
+    ("04-two-limits-one-commit", "variant:http2", "One commit changed two limits; the breaker that tripped decides (bug we found and fixed)"),
+    ("05-metastable-hold", "M", "Cause reverted but symptom persists: retry storm, HOLD for a human, no second revert"),
+    ("06-alert-storm", "O", "15 services alert in one minute: grouped into one incident with one cause"),
+    ("07-insufficient-evidence", "P", "No logs, weak signals: says 'insufficient evidence' instead of guessing"),
+    ("08-no-active-burn", "J", "Changes happened but the SLO is not burning: no false alarm"),
+]
+
+
+def judge_bundle(doc: dict, rng: random.Random, now: datetime) -> dict:
+    """One advanced-fixture document with the same real-life distortions as the split files."""
+    files, _, _ = realistic(doc, rng, now, None)
+    step = doc["window"].get("step_seconds", 60)
+    points = max(len(c["values"]) for c in doc["counters"])
+    start = (now.astimezone(timezone.utc) - timedelta(seconds=step * points)).replace(second=0, microsecond=0)
+    target = {"namespace": "payments", "job": "istio-mesh"}
+    counters = []
+    for i, c in enumerate(doc["counters"]):
+        labels = {**c["labels"], **target, "instance": f"10.42.{i % 7}.{10 + i}:15020"}
+        if c["name"].startswith("envoy_"):
+            labels["job"] = "envoy-stats"
+        counters.append({"name": c["name"], "labels": labels, **({"type": c["type"]} if c.get("type") else {}), "values": c["values"]})
+    counters.append({"name": "up", "type": "gauge", "labels": {**target, "instance": "10.42.0.9:15020"}, "values": [1] * points})
+    counters.append({"name": "process_resident_memory_bytes", "type": "gauge", "labels": {**target, "instance": "10.42.0.9:15020"},
+                     "values": [float(180_000_000 + (j % 97) * 4096) for j in range(points)]})
+    rng.shuffle(counters)
+    return {"title": doc.get("title", ""), "window": {"start": iso_bst(start), "step_seconds": step, "points": points},
+            **({"context": doc["context"]} if doc.get("context") else {}),
+            "counters": counters,
+            "otlp": {"traces": {"resourceSpans": files.get("03-traces.json", {}).get("resourceSpans", [])},
+                     "logs": {"resourceLogs": files.get("04-logs.json", {}).get("resourceLogs", [])}},
+            "change_events": files.get("05-changes.json", {}).get("changes", [])}
+
+
+def write_judge(now: datetime) -> int:
+    out = ROOT / "backend" / "testdata" / "live-upload"
+    out.mkdir(parents=True, exist_ok=True)
+    paths = {sid: path for sid, path in seeds()}
+    index = []
+    for name, sid, story in JUDGE:
+        doc = json.loads(paths[sid].read_text(encoding="utf-8"))
+        body = judge_bundle(doc, random.Random(f"{name}-2026"), now)
+        (out / f"{name}.json").write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
+        index.append({"file": f"{name}.json", "expect": sid, "story": story})
+    (out / "index.json").write_text(json.dumps(index, indent=2), encoding="utf-8")
+    print(f"wrote {len(JUDGE)} judge files to {out.relative_to(ROOT)}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--now", default="2026-12-05T04:00:00+06:00", help="end of the generated window (RFC 3339)")
     ap.add_argument("--stress", default="I,K,M,O", help="seed ids that also get the stress cases")
+    ap.add_argument("--judge", action="store_true", help="write only the 8 one-file cases to backend/testdata/live-upload")
     a = ap.parse_args()
     now = datetime.fromisoformat(a.now)
+    if a.judge:
+        return write_judge(now)
     stress_for = set(filter(None, a.stress.split(",")))
     rows = []
     (OUT / "cases").mkdir(parents=True, exist_ok=True)
