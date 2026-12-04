@@ -28,6 +28,18 @@ type Evidence struct {
 	Revisions   json.RawMessage     `json:"config_revisions"`
 	Controllers []Controller        `json:"controllers,omitempty"`
 	Pods        map[string][]string `json:"pods,omitempty"`
+	// RemediationAttempt is a fix already applied in this scenario (H: the rollback target is
+	// itself broken). Its presence means a second automatic attempt must not run.
+	RemediationAttempt *RemediationAttempt `json:"remediation_attempt,omitempty"`
+}
+
+// RemediationAttempt is the fixture's record of a remediation that already ran.
+type RemediationAttempt struct {
+	At           string `json:"at"`
+	Action       string `json:"action"`
+	Target       string `json:"target"`
+	AppliedValue string `json:"applied_value"`
+	Note         string `json:"note"`
 }
 
 type Controller struct {
@@ -45,9 +57,10 @@ type compactFile struct {
 	Window      detect.Window `json:"window"`
 	Evidence
 	Context struct {
-		Services    []detect.ServiceRef `json:"services"`
-		Controllers []Controller        `json:"controllers"`
-		Pods        map[string][]string `json:"pods"`
+		Services           []detect.ServiceRef `json:"services"`
+		Controllers        []Controller        `json:"controllers"`
+		Pods               map[string][]string `json:"pods"`
+		RemediationAttempt *RemediationAttempt `json:"remediation_attempt"`
 	} `json:"context"`
 	Requests struct {
 		Columns []string `json:"columns"`
@@ -141,6 +154,7 @@ func loadOne(path, id string) (detect.Scenario, Evidence, error) {
 	scenario, err := detect.Aggregate(id, f.Title, f.Reading, f.Corrections, f.Window, f.Context.Services, rows)
 	f.Evidence.Controllers = f.Context.Controllers
 	f.Evidence.Pods = f.Context.Pods
+	f.Evidence.RemediationAttempt = f.Context.RemediationAttempt
 	return scenario, f.Evidence, err
 }
 

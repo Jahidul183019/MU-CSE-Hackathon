@@ -4,7 +4,7 @@ export interface BackendObservation {
   indicator: Indicator
   routes?: Record<string, Indicator['requests']>
   fixture_logs?: LogLine[] | null
-  fixture_evidence?: { metric_series?: MetricSeries[] | null; trace_spans?: TraceSpan[] | null; config_revisions?: ConfigRevision[] | null; controllers?: { name: string; self_heal: boolean }[] }
+  fixture_evidence?: { metric_series?: MetricSeries[] | null; trace_spans?: TraceSpan[] | null; config_revisions?: ConfigRevision[] | null; controllers?: { name: string; self_heal: boolean }[]; remediation_attempt?: { at: string; action: string; target: string; applied_value: string; note: string } }
 }
 
 export interface BackendLogReading {
