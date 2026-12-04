@@ -58,3 +58,28 @@ AI processing may be synchronous or asynchronous. If asynchronous, keep the stor
 The three 409 cases are different failures and must be distinguishable.
 
 Error body shape and validation order (field presence and type → identifier resolution → idempotency → authorisation and approval → state preconditions) are in Section 12. Worked request bodies are in [`examples/api/`](../examples/api/).
+
+## Part II and platform endpoints (implemented)
+
+All paths are under `/api`. Mutating calls need a bearer token and accept an `Idempotency-Key`.
+Every response is labelled: the advanced evaluation is *measured on fixtures/advanced*,
+and the Git host is *simulated*.
+
+| Method | Path | Requirement | Purpose |
+|---|---|---|---|
+| GET | `/advanced/scenarios` | R8-R10 | I-Q and every variant with verdict, mechanism, severity and headline |
+| GET | `/advanced/scenarios/{id}` | R8-R10 | Full evaluation; `?view=observation` or `?view=attribution` trims it |
+| POST | `/advanced/scenarios/{id}/inject` | R8-R10, R14 | Declares the incident and records the evaluation in history (no incident when nothing burns) |
+| POST | `/advanced/scenarios/{id}/revert-pr` | R11 | Field-level revert PR as a Saga with compensations; `{"merge":bool,"fail_at":step,"incident_id":id}` |
+| GET | `/slo/{service}/export` | R8 | OpenSLO v1 (default) or Prometheus rules (`?format=prometheus`) |
+| GET | `/platform/slo` | R13 | The platform's own SLO, outbox freshness and the worker dead-man's switch |
+| GET | `/metrics` (root) | R13 | Prometheus text; includes `chabagan_deadman_firing` and `chabagan_worker_heartbeat_timestamp_seconds` |
+
+Verdicts: `attributed`, `cause_outside_mesh`, `insufficient_evidence`, `cause_removed_symptom_persists`
+(metastable), `latency_only` (gray failure), `no_active_burn`.
+Mechanisms: `pool_overflow` (UO), `no_healthy_upstream` (UH), `connect_failure`, `retry_exhausted`,
+`deadline`, `rate_limited`, `upstream_app_error` (plain 503 at both reporters), `latency_degradation`.
+
+New error code: `NOT_REVERTIBLE` (409). A field-level Git revert cannot undo this. Either no cause is
+attributed, the cause is already removed, or the change came from a flag, a ConfigMap or an audit-log
+patch rather than Git.

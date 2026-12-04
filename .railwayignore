@@ -7,8 +7,6 @@
 /fixtures/*
 !/fixtures/corrected
 !/fixtures/advanced
-/fixtures/advanced/*
-!/fixtures/advanced/scenario-Q.json
 !/fixtures/agentic
 /fixtures/agentic/*
 !/fixtures/agentic/llm-faults.json

@@ -1,0 +1,213 @@
+package httpapi
+
+// Part II (statement §18, §21): R8 Observe on 72 h counters, R9/R10 correlation and
+// attribution on scenarios I-Q and the variants, and SLO export (OpenSLO, Prometheus
+// rules). Handlers are thin: parse, call core/advanced, respond.
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+
+	"github.com/go-chi/chi/v5"
+
+	"chabagan/internal/core/advanced"
+	"chabagan/internal/core/detect"
+	"chabagan/internal/core/domain"
+	"chabagan/internal/core/ports"
+)
+
+// AdvancedSource gives the loaded Part II scenarios (otlpfixture adapter today).
+type AdvancedSource interface {
+	IDs() []string
+	Get(id string) (*advanced.Scenario, bool)
+}
+
+// AdvancedDeps holds the Part II evaluator's inputs.
+type AdvancedDeps struct {
+	Scenarios AdvancedSource
+	LoadErr   error
+	// Git is where R11 revert PRs are opened (simulated gitpr adapter).
+	Git ports.GitHost
+	// FailingGit returns a host that fails once at the named step (demo of compensation).
+	FailingGit func(step string) ports.GitHost
+
+	mu    sync.Mutex
+	cache map[string]advanced.Analysis // scenario|slo version -> analysis (inputs are immutable)
+}
+
+func (s *server) mountAdvanced(api chi.Router) {
+	api.Get("/advanced/scenarios", s.listAdvanced)
+	api.Get("/advanced/scenarios/{id}", s.getAdvanced)
+	api.Get("/slo/{service}/export", s.exportSLO)
+	api.Group(func(m chi.Router) {
+		m = s.mutating(m)
+		m.Post("/advanced/scenarios/{id}/inject", s.injectAdvanced)
+		m.Post("/advanced/scenarios/{id}/revert-pr", s.revertPR) // routes_revert.go (R11)
+	})
+}
+
+func (s *server) advancedReady(w http.ResponseWriter, r *http.Request) bool {
+	if s.Advanced == nil || s.Advanced.Scenarios == nil {
+		msg := "advanced fixtures are not loaded"
+		if s.Advanced != nil && s.Advanced.LoadErr != nil {
+			msg += ": " + s.Advanced.LoadErr.Error()
+		}
+		s.fail(w, r, &domain.Error{Code: domain.CodeStoreUnavailable, Message: msg, Detail: "set ADVANCED_FIXTURES_DIR to fixtures/advanced"})
+		return false
+	}
+	return true
+}
+
+func (s *server) advancedSLO(r *http.Request, service string) detect.SloConfig {
+	if s.Detect.SLO != nil {
+		if cfg, ok, err := s.Detect.SLO.Get(r.Context(), service); err == nil && ok {
+			return cfg
+		}
+	}
+	return detect.DefaultConfig(service)
+}
+
+func (s *server) analysis(r *http.Request, id string) (advanced.Analysis, error) {
+	sc, ok := s.Advanced.Scenarios.Get(id)
+	if !ok {
+		return advanced.Analysis{}, domain.ErrNotFound("advanced scenario", id)
+	}
+	slo := s.advancedSLO(r, DefaultService)
+	key := fmt.Sprintf("%s|%d|%v", id, slo.Version, slo.Objective)
+	s.Advanced.mu.Lock()
+	defer s.Advanced.mu.Unlock()
+	if s.Advanced.cache == nil {
+		s.Advanced.cache = map[string]advanced.Analysis{}
+	}
+	if a, ok := s.Advanced.cache[key]; ok {
+		return a, nil
+	}
+	a := advanced.Analyze(sc, advanced.DefaultConfig(slo))
+	s.Advanced.cache[key] = a
+	return a, nil
+}
+
+type advancedItem struct {
+	advanced.Summary
+	Verdict   string `json:"verdict"`
+	Mechanism string `json:"mechanism"`
+	Severity  string `json:"severity"`
+	Headline  string `json:"headline"`
+}
+
+func (s *server) listAdvanced(w http.ResponseWriter, r *http.Request) {
+	if !s.advancedReady(w, r) {
+		return
+	}
+	items := []advancedItem{}
+	for _, id := range s.Advanced.Scenarios.IDs() {
+		a, err := s.analysis(r, id)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		items = append(items, advancedItem{Summary: a.Scenario, Verdict: a.Verdict, Mechanism: a.Mechanism, Severity: a.Severity, Headline: a.Summary})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "label": "measured on fixtures/advanced; ground truth is withheld by the organisers"})
+}
+
+// getAdvanced returns the full evaluation. ?view=observation|attribution trims it.
+func (s *server) getAdvanced(w http.ResponseWriter, r *http.Request) {
+	if !s.advancedReady(w, r) {
+		return
+	}
+	a, err := s.analysis(r, chi.URLParam(r, "id"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	switch r.URL.Query().Get("view") {
+	case "observation":
+		writeJSON(w, http.StatusOK, a.Observation)
+	case "attribution":
+		writeJSON(w, http.StatusOK, map[string]any{"verdict": a.Verdict, "summary": a.Summary, "mechanism": a.Mechanism,
+			"classes": a.Classes, "candidates": a.Candidates, "ruled_out": a.RuledOut, "sources_searched": a.Sources,
+			"gaps": a.Gaps, "discriminator": a.Discriminator, "question": a.Question, "evidence_ids": a.Evidence})
+	default:
+		writeJSON(w, http.StatusOK, a)
+	}
+}
+
+// injectAdvanced declares an incident when the evaluation finds a measured problem and
+// records the evaluation in the append-only history. Loading is not detecting: a
+// scenario with nothing burning declares nothing.
+func (s *server) injectAdvanced(w http.ResponseWriter, r *http.Request) {
+	if !s.advancedReady(w, r) {
+		return
+	}
+	actor := actorFrom(r.Context())
+	if err := domain.Authorize(actor, domain.PermScenarioInject); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	id := chi.URLParam(r, "id")
+	a, err := s.analysis(r, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := map[string]any{"scenario": id, "verdict": a.Verdict, "summary": a.Summary, "severity": a.Severity}
+	if a.Verdict == advanced.VerdictNoActiveBurn && a.Severity == "SEV-3" {
+		out["incident"] = nil
+		out["reason"] = "nothing user-visible is burning; no incident declared"
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	if s.Incidents == nil {
+		s.fail(w, r, errors.New("incident store unavailable"))
+		return
+	}
+	sev := domain.Severity(a.Severity)
+	if a.Verdict == advanced.VerdictInsufficient {
+		sev = domain.SeverityUnattributed
+	}
+	title := fmt.Sprintf("%s: %s", strings.TrimPrefix(id, "variant:"), a.Scenario.Title)
+	inc, err := s.Incidents.Declare(r.Context(), ports.DeclareIncident{Title: title, Service: DefaultService, Severity: sev,
+		Reason: a.SeverityReason, Source: domain.SourceDetector, ScenarioID: id, Summary: a.Summary,
+		Labels: map[string]string{"scenario": id, "verdict": a.Verdict, "mechanism": a.Mechanism, "part": "II"}, Actor: actor})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	_, _ = s.Incidents.RecordDecision(r.Context(), ports.RecordDecision{IncidentID: inc.ID, Event: domain.EventIndicatorComputed,
+		Entity: domain.EntityIncident, EntityID: string(inc.ID), Actor: actor,
+		Note: fmt.Sprintf("R8 on 72h counters: availability pages=%v, latency pages=%v; %d no-data gap(s), %d counter reset(s) handled",
+			a.Observation.Availability.Pages, a.Observation.Latency.Pages, len(a.Observation.NoData), len(a.Observation.Resets)),
+		Data: map[string]any{"availability": a.Observation.Availability, "latency": a.Observation.Latency, "merchants": a.Observation.Merchants,
+			"no_data": a.Observation.NoData, "methods": a.Observation.Methods}})
+	ev := domain.EventCauseDeclined
+	if a.Verdict == advanced.VerdictAttributed || a.Verdict == advanced.VerdictMetastable {
+		ev = domain.EventCauseAttributed
+	}
+	_, _ = s.Incidents.RecordDecision(r.Context(), ports.RecordDecision{IncidentID: inc.ID, Event: ev, Entity: domain.EntityAttribution,
+		EntityID: "advanced:" + id, Actor: domain.SystemActor("attribution"), Note: "Proposed for human review: " + a.Summary,
+		Data: map[string]any{"verdict": a.Verdict, "mechanism": a.Mechanism, "candidates": a.Candidates, "ruled_out": a.RuledOut,
+			"sources_searched": a.Sources, "gaps": a.Gaps, "evidence_ids": a.Evidence, "recommendation": a.Recommendation, "grouping": a.Grouping}})
+	out["incident"] = inc
+	writeJSON(w, http.StatusCreated, out)
+}
+
+// exportSLO writes the saved SLO as OpenSLO (default) or Prometheus recording and
+// alerting rules (?format=prometheus), so the objective lives outside this platform too.
+func (s *server) exportSLO(w http.ResponseWriter, r *http.Request) {
+	svc := chi.URLParam(r, "service")
+	cfg := s.advancedSLO(r, svc)
+	switch r.URL.Query().Get("format") {
+	case "", "openslo":
+		w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
+		_, _ = w.Write([]byte(advanced.OpenSLO(cfg)))
+	case "prometheus":
+		w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
+		_, _ = w.Write([]byte(advanced.PrometheusRules(cfg)))
+	default:
+		s.fail(w, r, domain.ErrValidation("format", "openslo or prometheus"))
+	}
+}

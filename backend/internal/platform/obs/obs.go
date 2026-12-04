@@ -40,6 +40,9 @@ type Metrics struct {
 	OutboxPending   prometheus.Gauge
 	OutboxOldest    prometheus.Gauge
 	IsLeader        prometheus.Gauge
+	// R13 dead-man's switch: the freshest worker heartbeat (unix seconds) and 1 while it fires.
+	WorkerHeartbeat prometheus.Gauge
+	DeadMan         prometheus.Gauge
 }
 
 // NewMetrics registers the platform's collectors on a fresh registry.
@@ -74,7 +77,14 @@ func NewMetrics(instance string) *Metrics {
 		IsLeader: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "chabagan_scheduler_leader", Help: "1 if this worker holds the scheduler lease.", ConstLabels: labels,
 		}),
+		WorkerHeartbeat: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "chabagan_worker_heartbeat_timestamp_seconds", Help: "Unix time of the freshest worker heartbeat seen by this instance.", ConstLabels: labels,
+		}),
+		DeadMan: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "chabagan_deadman_firing", Help: "1 while the worker dead-man's switch fires (heartbeat stale or missing).", ConstLabels: labels,
+		}),
 	}
-	reg.MustRegister(m.HTTPRequests, m.HTTPDuration, m.Replays, m.RateLimited, m.OutboxProcessed, m.OutboxPending, m.OutboxOldest, m.IsLeader)
+	reg.MustRegister(m.HTTPRequests, m.HTTPDuration, m.Replays, m.RateLimited, m.OutboxProcessed, m.OutboxPending, m.OutboxOldest, m.IsLeader,
+		m.WorkerHeartbeat, m.DeadMan)
 	return m
 }

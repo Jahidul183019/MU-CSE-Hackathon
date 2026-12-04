@@ -28,6 +28,7 @@ var statusByCode = map[domain.Code]int{
 	domain.CodeIdempotencyInProgress: http.StatusConflict,
 	domain.CodeIdempotencyKeyReused:  http.StatusUnprocessableEntity,
 	domain.CodeRateLimited:           http.StatusTooManyRequests,
+	domain.CodeNotRevertible:         http.StatusConflict,
 	domain.CodeNotImplemented:        http.StatusNotImplemented,
 	domain.CodeAIUnavailable:         http.StatusServiceUnavailable,
 	domain.CodeStoreUnavailable:      http.StatusServiceUnavailable,
