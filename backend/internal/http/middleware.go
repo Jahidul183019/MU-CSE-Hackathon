@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -117,8 +118,12 @@ func (s *server) timeout(next http.Handler) http.Handler {
 
 func (s *server) limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Body != nil && s.Limits.MaxBodyBytes > 0 {
-			r.Body = http.MaxBytesReader(w, r.Body, s.Limits.MaxBodyBytes)
+		limit := s.Limits.MaxBodyBytes
+		if strings.HasPrefix(r.URL.Path, "/api/ingest/") {
+			limit = IngestMaxBodyBytes // telemetry batches are larger than commands
+		}
+		if r.Body != nil && limit > 0 {
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		next.ServeHTTP(w, r)
 	})
