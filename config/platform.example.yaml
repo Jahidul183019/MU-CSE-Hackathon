@@ -1,7 +1,7 @@
 # CHA-BAGAN OPS AI: platform configuration (owner M1).
 # Copy to config/platform.yaml to override locally (that file is gitignored).
 # Secrets are NOT set here. They come from the environment (.env): DATABASE_URL,
-# AUTH_TOKEN_SECRET, LLM_API_KEY. Unknown keys are rejected at startup.
+# AUTH_TOKEN_SECRET, CLAUDE_API_KEY. Unknown keys are rejected at startup.
 service_name: cha-bagan-ops-ai
 
 http:

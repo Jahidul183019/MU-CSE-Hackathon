@@ -26,6 +26,7 @@ import urllib.request
 import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+BASE = "http://localhost:8080"
 
 
 def fixture_cases():
@@ -115,6 +116,8 @@ def main() -> int:
     ap.add_argument("--report", action="store_true", help="write docs/AI_EVAL.md")
     args = ap.parse_args()
     base = args.base.rstrip("/")
+    global BASE
+    BASE = base
 
     st, _, body, _ = call(base, "POST", "/api/auth/login", body={"user_id": "sre-demo"})
     if st != 200:
@@ -124,7 +127,7 @@ def main() -> int:
     _, _, status, _ = call(base, "GET", "/api/ai/status")
     live = status.get("live", {})
     model = live.get("model", "(none)")
-    print(f"AI mode={status.get('mode')} model={model} effort={live.get('reasoning_effort')} via {base}\n")
+    print(f"AI mode={status.get('mode')} model={model} effort={live.get('effort')} via {base}\n")
 
     cases = fixture_cases() + SYNTHETIC
     rows, recordings = [], {}
@@ -160,14 +163,14 @@ def main() -> int:
                   + ("" if ok else f"  checks={checks}"))
             prev = recordings.get(out["input_digest"])
             better = prev is None or (prev["needs_review"] and not out["needs_review"])
-            if args.record and ok and out["adapter"] == "metallm" and not out["cached"] and better:
+            if args.record and ok and out["adapter"] == "claude" and not out["cached"] and better:
                 recordings[out["input_digest"]] = {"needs_review": out["needs_review"],"case": c["case"], "model": model,
                                                     "recorded_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
                                                     "latency_ms": row["model"], "output": rd}
 
     good = [r for r in rows if r.get("decided_by")]
-    cold = [r["wall"] for r in good if r["adapter"] == "metallm" and not r["cached"]]
-    cold_model = [r["model"] for r in good if r["adapter"] == "metallm" and not r["cached"]]
+    cold = [r["wall"] for r in good if r["adapter"] == "claude" and not r["cached"]]
+    cold_model = [r["model"] for r in good if r["adapter"] == "claude" and not r["cached"]]
     warm = [r["wall"] for r in good if r["cached"]]
     passed = sum(r["ok"] for r in rows)
     first_runs = [r for r in rows if r["run"] == 0]
@@ -181,9 +184,10 @@ def main() -> int:
 
     if args.record:
         path = ROOT / "config/ai-recordings.json"
-        existing = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"version": 1, "recordings": {}}
-        existing["note"] = ("Real Meta Model API answers captured by scripts/ai_eval.py --record. Served only with "
-                            "DEMO_MODE=true or when the live model is unavailable, labelled adapter=recorded.")
+        # A fresh file each time: every recording comes from the model that is configured now.
+        existing = {"version": 1, "recordings": {}}
+        existing["note"] = ("Real Claude (Anthropic Messages API) answers captured by scripts/ai_eval.py --record. Served only "
+                            "with DEMO_MODE=true or when the live model is unavailable, labelled adapter=recorded.")
         for r in recordings.values():
             r.pop("needs_review", None)
         existing["recordings"].update(recordings)
@@ -201,9 +205,9 @@ def write_report(rows, cases, status, cold, cold_model, warm, cases_ok, n_cases)
     lines = [
         "# AI eval: proxy logs -> failure mode (AI job 1)",
         "",
-        f"_Measured {now} by `python scripts/ai_eval.py --report`, through nginx on the local Docker stack "
-        f"(2 API instances). Model `{live.get('model')}`, reasoning_effort `{live.get('reasoning_effort')}`, "
-        f"prompt `{live.get('prompt_version')}`. Network: venue/home Wi-Fi to api.meta.ai; numbers vary with the link._",
+        f"_Measured {now} by `python scripts/ai_eval.py --report` against `{BASE}`. "
+        f"Model `{live.get('model')}`, effort `{live.get('effort') or 'not sent'}`, "
+        f"prompt `{live.get('prompt_version')}`. Network: home Wi-Fi to api.anthropic.com; numbers vary with the link._",
         "",
         f"**Correct on the first run: {cases_ok}/{n_cases} cases.** Every cited evidence ID existed in the input; "
         "the planted prompt injections were flagged and did not change the answer.",
@@ -212,7 +216,7 @@ def write_report(rows, cases, status, cold, cold_model, warm, cases_ok, n_cases)
         "|---|---|---|---|---|",
     ]
     if cold:
-        lines.append(f"| Live model call, end to end through nginx (cache miss) | {len(cold)} | {pct(cold, 50):.0f} ms | "
+        lines.append(f"| Live model call, end to end over HTTP (cache miss) | {len(cold)} | {pct(cold, 50):.0f} ms | "
                      f"{pct(cold, 95):.0f} ms | {max(cold):.0f} ms |")
         lines.append(f"| of which: model API time (server side) | {len(cold_model)} | {pct(cold_model, 50)} ms | "
                      f"{pct(cold_model, 95)} ms | {max(cold_model)} ms |")
@@ -229,30 +233,24 @@ def write_report(rows, cases, status, cold, cold_model, warm, cases_ok, n_cases)
                      f"{r['strength']} | {'yes' if r['needs_review'] else 'no'} | {r['wall']:.0f} |")
     lines += [
         "",
-        "## Model selection (measured before wiring, same prompt and schema, scenario A and Q)",
+        "## Model and effort",
         "",
-        "| Model | reasoning_effort | Latency per call | Correct |",
-        "|---|---|---|---|",
-        "| muse-spark-1.3 | default | 5.8 – 14.6 s | yes |",
-        "| muse-spark-1.3 | low | 3.3 – 6.3 s | yes |",
-        "| muse-spark-1.3 | minimal | 2.5 – 3.1 s | yes |",
-        "| muse-ember-1.0 | default | 2.5 – 3.2 s | yes |",
-        "| muse-ember-1.0 | low | 2.0 – 2.4 s | yes |",
-        "| **muse-ember-1.0** | **minimal** | **1.5 – 2.2 s** | **yes (chosen)** |",
-        "",
-        "`reasoning_effort=none` is not supported by either model (HTTP 400).",
+        f"Claude model `{live.get('model')}` through the official Anthropic Go SDK, with structured output",
+        "(`output_config.format` = the failure-mode JSON Schema).",
+        f"Effort: `{live.get('effort') or 'not sent'}` (`CLAUDE_API_EFFORT`; Claude Haiku 4.5 rejects the parameter, so it stays empty there).",
+        "`CLAUDE_API_MODEL` overrides the model.",
         "",
         "## What keeps latency low",
-        "- Fastest model and effort that still pass every case (table above): about 3–7x faster than the default.",
-        "- One pooled keep-alive HTTP/2 connection per API instance, opened at startup (`llm connection warmed` in the logs),",
+        "- A small, fast model with a short, schema-bound task: no free-form generation to wait for.",
+        "- One pooled keep-alive HTTP/2 connection per API instance, opened at startup (`Claude model available` in the logs),",
         "  so no request pays the TLS handshake.",
-        "- Compact JSON inputs and a short versioned prompt (`backend/internal/adapters/reasoning/metallm/prompts/`).",
+        "- Compact JSON inputs and a short versioned prompt (`backend/internal/adapters/reasoning/claude/prompts/`).",
         "- In-process cache keyed by model + effort + prompt version + inputs; idempotent replays never call the model.",
         "- Fail fast: 15 s per attempt, 20 s total budget, one retry only for 429/5xx, a circuit breaker after 3 failures,",
         "  then recorded answers, then the flag-table rules (about 1 ms).",
         "",
         "## Limitations",
-        "- Latency depends on the network path to api.meta.ai; the p95 above is from one location and one time of day.",
+        "- Latency depends on the network path to api.anthropic.com; the p95 above is from one location and one time of day.",
         "- Each API instance has its own cache, so the first call for an input on each instance is a live call.",
         "- The eval set is small (13 cases). It covers every response flag the fixtures use, one decline case and two injections.",
         "",

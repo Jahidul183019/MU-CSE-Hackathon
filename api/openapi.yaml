@@ -369,7 +369,7 @@ paths:
       tags: [agent]
       summary: "AI job 1: read proxy logs and name the mesh failure mode (advisory; changes no state)"
       description: >
-        The model (Meta Model API) reads untrusted log records and returns a schema-constrained answer. Code then checks it
+        Claude Haiku reads untrusted log records and returns a schema-constrained answer. Code then checks it
         (output, policy and evidence guardrails) and cross-checks it against the Envoy flag table. If the model is off,
         failing or rejected, recorded real answers and then the flag-table rules answer, with `fallback.reason` set.
       parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
@@ -384,7 +384,7 @@ paths:
         "429": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
   /agent/kill-switch:           { post: { tags: [agent], summary: "Drop every incident to L0 within one step", responses: { "501": { $ref: "#/components/responses/Error" } } } }
-  /adapters/{port}:             { put:  { tags: [agent], summary: "Swap an adapter at runtime (e.g. Reasoning metallm → rules)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+  /adapters/{port}:             { put:  { tags: [agent], summary: "Swap an adapter at runtime (e.g. Reasoning claude → rules)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
   /calibration:                 { get:  { tags: [agent], summary: "Measured precision, abstention, twin error", responses: { "501": { $ref: "#/components/responses/Error" } } } }
   /incidents/{id}/review:       { get:  { tags: [agent], summary: "Post-incident review (Markdown)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
 
@@ -465,7 +465,7 @@ components:
         records: { type: integer }
         reading: { $ref: "#/components/schemas/FailureModeReading" }
         decided_by: { type: string, enum: [ai, rules] }
-        adapter: { type: string, enum: [metallm, recorded, rules] }
+        adapter: { type: string, enum: [claude, recorded, rules] }
         model: { type: string }
         needs_review: { type: boolean }
         review_reasons: { type: array, items: { type: string } }

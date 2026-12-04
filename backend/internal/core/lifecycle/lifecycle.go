@@ -19,12 +19,13 @@ import (
 
 // Commands that own reserved moves.
 const (
-	ViaAttribution  = "attribution"  // ATTRIBUTING -> ATTRIBUTED needs an attribution record
-	ViaPlan         = "plan"         // PLANNING -> AWAITING_APPROVAL | EXECUTING needs a plan
-	ViaApproval     = "approval"     // AWAITING_APPROVAL -> EXECUTING | NEEDS_REVIEW needs a decision
-	ViaVerification = "verification" // VERIFYING -> PLANNING needs a failed verification
-	ViaClosure      = "closure"      // VERIFYING -> RESOLVED needs verification + closure
-	ViaReopen       = "reopen"       // RESOLVED -> ATTRIBUTING keeps the closure
+	ViaAttribution      = "attribution" // ATTRIBUTING -> ATTRIBUTED needs an attribution record
+	ViaPlan             = "plan"        // PLANNING -> AWAITING_APPROVAL | EXECUTING needs a plan
+	ViaApproval         = "approval"    // AWAITING_APPROVAL -> EXECUTING | NEEDS_REVIEW needs a decision
+	ViaFixtureExecution = "fixture_execution"
+	ViaVerification     = "verification" // VERIFYING -> PLANNING needs a failed verification
+	ViaClosure          = "closure"      // VERIFYING -> RESOLVED needs verification + closure
+	ViaReopen           = "reopen"       // RESOLVED -> ATTRIBUTING keeps the closure
 )
 
 // Rule is one legal move.
@@ -48,6 +49,7 @@ var rules = []Rule{
 	{From: domain.StatusAttributed, To: domain.StatusNeedsReview, Event: domain.EventReviewRequested, NeedsReason: true, HumanOnly: true},
 
 	{From: domain.StatusNeedsReview, To: domain.StatusAttributing, Event: domain.EventStatusChanged, NeedsReason: true, HumanOnly: true},
+	{From: domain.StatusNeedsReview, To: domain.StatusEscalated, Event: domain.EventIncidentEscalated, NeedsReason: true, Via: ViaPlan},
 
 	{From: domain.StatusPlanning, To: domain.StatusAwaitingApproval, Event: domain.EventApprovalRequested, Via: ViaPlan},
 	{From: domain.StatusPlanning, To: domain.StatusExecuting, Event: domain.EventStatusChanged, Via: ViaPlan},

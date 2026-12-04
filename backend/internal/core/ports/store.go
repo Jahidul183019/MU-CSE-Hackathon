@@ -23,6 +23,9 @@ type AuditStore interface {
 
 // AuditTx is the write side, available only inside a transaction.
 type AuditTx interface {
+	FixtureActionsPaused(ctx context.Context) (bool, error)
+	FixtureAutonomy(ctx context.Context) (int, error)
+	ConsumeFixtureRefresh(ctx context.Context, now time.Time, limit int) (bool, error)
 	NextIncidentSeq(ctx context.Context) (int64, error)
 	InsertIncident(ctx context.Context, inc domain.Incident) error
 	// LockIncident reads an incident and locks its row until the transaction ends

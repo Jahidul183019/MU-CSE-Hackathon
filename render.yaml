@@ -9,7 +9,7 @@
 #   - sleeps after 15 min idle → the first request takes ~50 s; open the URL before a demo
 #   - free Postgres expires after 30 days
 #
-# Region: Singapore, the closest to Bangladesh, where the Meta model was visible.
+# Region: Singapore, the closest to Bangladesh.
 
 databases:
   - name: chabagan-db
@@ -61,17 +61,15 @@ services:
         value: /app/config/platform.example.yaml
       - key: FIXTURES_DIR
         value: /app/fixtures/corrected
-      - key: LLM_BASE_URL
-        value: https://api.meta.ai/v1
-      - key: LLM_MODEL
-        value: muse-ember-1.0
-      - key: LLM_REASONING_EFFORT
-        value: minimal
+      - key: FRONTEND_ORIGIN
+        value: https://cha-bagan-ops-ai-teal.vercel.app
+      - key: CLAUDE_API_MODEL
+        value: claude-haiku-4-5-20251001
       - key: LLM_TIMEOUT_S
         value: "15"
       - key: LLM_BUDGET_S
         value: "20"
       - key: DEMO_MODE
         value: "false"
-      - key: LLM_API_KEY
-        sync: false                  # paste the Meta key in the dashboard; never commit it
+      - key: CLAUDE_API_KEY
+        sync: false                  # set the Anthropic API key in the dashboard; never commit it

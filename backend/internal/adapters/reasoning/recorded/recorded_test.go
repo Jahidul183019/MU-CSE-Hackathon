@@ -15,7 +15,7 @@ import (
 func TestReplaysARecordingAndMissesTheRest(t *testing.T) {
 	recs := []agent.LogRecord{{ID: "LOG-A1", Service: "payments-api", ResponseFlags: "UO", Message: "reset reason: overflow"}}
 	key := agent.RequestKey(agent.BuildLogRequest("", recs))
-	f := File{Version: 1, Recordings: map[string]Recording{key: {Model: "muse-ember-1.0", RecordedAt: time.Now(),
+	f := File{Version: 1, Recordings: map[string]Recording{key: {Model: "claude-haiku-4-5-20251001", RecordedAt: time.Now(),
 		Output: json.RawMessage(`{"failure_mode":"pool_overflow"}`)}}}
 	path := filepath.Join(t.TempDir(), "rec.json")
 	raw, _ := json.Marshal(f)

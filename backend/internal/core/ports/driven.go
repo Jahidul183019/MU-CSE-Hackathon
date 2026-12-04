@@ -42,7 +42,7 @@ type Remediation interface {
 	Apply(ctx context.Context, cmd domain.ActionCommand) (domain.ActionOutcome, error)
 }
 
-// Reasoning is the AI (Meta LLM, rules fallback, or fault replay). Owner M3.
+// Reasoning is the AI (Claude, rules fallback, or fault replay). Owner M3.
 // It returns raw output; output guardrails validate it before use.
 type Reasoning interface {
 	Name() string

@@ -112,6 +112,11 @@ func TestR1InjectPagesOnlyWhenATierFires(t *testing.T) {
 	if r.status != http.StatusOK || r.body["incident"] != nil {
 		t.Fatalf("canary-only failures must not page: %d %v", r.status, r.body["decision"])
 	}
+	routes, _ := r.body["routes"].(map[string]any)
+	charge, _ := routes["/v1/payments/charge"].(map[string]any)
+	if charge["rawErrors"] != float64(500) || charge["visibleErrors"] != float64(0) || charge["visible"] != float64(1000) {
+		t.Fatalf("expected route impact to separate canary failures from user-visible failures, got %v", charge)
+	}
 	r = h.do("POST", "/api/scenarios/BURN/inject", "sre-demo", "inj-2", "{}")
 	inc, _ := r.body["incident"].(map[string]any)
 	if r.status != http.StatusCreated || inc["severity"] != "SEV-1" {

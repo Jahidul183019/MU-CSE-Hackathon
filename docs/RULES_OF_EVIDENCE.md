@@ -5,5 +5,5 @@ Every claim we make is labelled **implemented**, **simulated**, **measured** or 
 |---|---|---|---|---|---|---|---|---|---|
 | _example:_ SLI recompute after SLO edit | measured | laptop, docker compose | scenario D, seed 20261203 | edit 99.9→99% in Config | tiers recompute | __ ms | link | `____` | single run |
 
-- **Environment:** OS ____, CPU ____, RAM ____, Docker ____, Go ____, Node ____, Postgres 16, nginx 1.27, LLM `____` via Meta API.
+- **Environment:** OS ____, CPU ____, RAM ____, Docker ____, Go ____, Node ____, Postgres 16, nginx 1.27, LLM `____` via Anthropic API.
 - **Dependencies:** pinned in `go.mod` / `package-lock.json` / compose image tags.

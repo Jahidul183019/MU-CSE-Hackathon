@@ -7,9 +7,11 @@
 // Every mutating call carries an Idempotency-Key, so nginx may retry it on another
 // instance and a double click never applies a side effect twice.
 import { ApiError } from './errors'
-import { backendRoles, historyEvent, incidentSummary, type BackendHistory, type BackendIncident, type BackendIncidentView, type BackendLogReading, type BackendObservation, type BackendUser, type ClosureInput, type VerificationInput } from './backend'
+import { backendRoles, historyEvent, incidentSummary, type BackendHistory, type BackendIncident, type BackendIncidentView, type BackendLogReading, type BackendObservation, type BackendUser, type ClosureInput, type FixtureAgentInput, type FixtureWorkflowInput, type FixtureWorkflowStep, type GuardrailCheck, type VerificationInput } from './backend'
 // The preview engine and its fixtures load only when preview mode is used.
 const engine = () => import('./preview/engine').then((m) => m.previewApi)
+const apiBaseUrl = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '').replace(/\/+$/, '')
+const apiUrl = (path: string) => `${apiBaseUrl}/api${path}`
 import type {
   ActionResult,
   AutonomyLevel,
@@ -34,6 +36,7 @@ export interface Actor {
 export interface ScenarioReplay {
   scenario: string
   indicator: Indicator
+  routes?: BackendObservation['routes']
   reason: string
   incident: IncidentSummary | null
 }
@@ -47,6 +50,9 @@ export interface PlatformApi {
     incident(id: string): Promise<BackendIncidentView>
     verification(id: string, input: VerificationInput, actor: Actor): Promise<void>
     closure(id: string, input: ClosureInput, actor: Actor): Promise<void>
+    fixtureWorkflow(id: string, step: FixtureWorkflowStep, input: FixtureWorkflowInput, actor: Actor): Promise<{ incident: BackendIncident; replayed?: boolean }>
+    guardrailCheck(scenario: 'Q' | 'R', actor: Actor): Promise<GuardrailCheck>
+    runAgent(id: string, input: FixtureAgentInput, actor: Actor): Promise<HistoryEvent>
   }
   status(): Promise<PlatformStatus>
   scenarios(): Promise<ScenarioInfo[]>
@@ -80,7 +86,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts: { 
   if (opts.token) headers.Authorization = `Bearer ${opts.token}`
   let res: Response
   try {
-    res = await fetch(`/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+    res = await fetch(apiUrl(path), { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
   } catch {
     throw new ApiError(503, { error: 'STORE_UNAVAILABLE', message: 'The platform API is unreachable', detail: 'Showing the last known state; actions are disabled until it returns' })
   }
@@ -130,8 +136,7 @@ async function signIn(role: Role) {
   return login.token
 }
 
-async function mutateLive<T>(method: 'POST' | 'PUT', path: string, body: unknown, actor: Actor) {
-  const key = newKey()
+async function mutateLive<T>(method: 'POST' | 'PUT', path: string, body: unknown, actor: Actor, key = newKey()) {
   try {
     return await request<T>(method, path, body, { token: await signIn(actor.role), idempotencyKey: key })
   } catch (error) {
@@ -153,11 +158,21 @@ const liveApi: PlatformApi = {
     incident: (id) => request('GET', `/incidents/${encodeURIComponent(id)}`),
     verification: (id, input, actor) => mutateLive('POST', `/incidents/${encodeURIComponent(id)}/verification`, input, actor),
     closure: (id, input, actor) => mutateLive('POST', `/incidents/${encodeURIComponent(id)}/closure`, input, actor),
+    fixtureWorkflow: (id, step, input, actor) => mutateLive(
+      'POST', `/incidents/${encodeURIComponent(id)}/${step}`, input, actor,
+      step === 'actions' ? `fixture:${id}:${input.action_id}:${actor.role}` : undefined,
+    ),
+    guardrailCheck: (scenario, actor) => mutateLive('POST', '/ai/guardrail-checks', { scenario }, actor),
+    runAgent: async (id, input, actor) => historyEvent((await mutateLive<{ step: BackendHistory }>(
+      'POST', `/agent/runs/${encodeURIComponent(id)}`, input, actor, `agent:${id}:${input.expected_version}:${input.command}:${actor.role}`,
+    )).step),
   },
   status: async () => {
-    const [ready, ai] = await Promise.all([
+    const [ready, ai, kill, autonomy] = await Promise.all([
       request<Readiness>('GET', '/readyz', undefined, { acceptUnavailable: true }),
       request<{ mode?: string; live?: { breaker?: string } }>('GET', '/ai/status').catch(() => null),
+      request<{ on: boolean }>('GET', '/agent/kill-switch').catch(() => null),
+      request<{ level: AutonomyLevel }>('GET', '/agent/autonomy').catch(() => null),
     ])
     const worker = ready.checks?.worker
     const heartbeat = worker?.details?.heartbeat_age_seconds
@@ -174,7 +189,7 @@ const liveApi: PlatformApi = {
         adapter: ai?.mode === 'live' ? 'llm' : ai?.mode === 'demo' ? 'recorded' : ai?.mode === 'rules_only' ? 'rules' : 'off',
         breaker: breaker === 'open' || breaker === 'closed' || breaker === 'half-open' ? breaker : 'unknown',
       },
-      killSwitch: null, autonomy: null,
+      killSwitch: kill?.on ?? null, autonomy: autonomy?.level ?? null,
     }
   },
   incidents: listIncidents,
@@ -192,10 +207,10 @@ const liveApi: PlatformApi = {
     }))
   },
   injectScenario: async (id, actor) => {
-    const result = await mutateLive<{ scenario: string; indicator: Indicator; decision: { reason: string }; incident?: BackendIncident }>(
+    const result = await mutateLive<BackendObservation & { scenario: string; decision: { reason: string }; incident?: BackendIncident }>(
       'POST', `/scenarios/${encodeURIComponent(id)}/inject`, {}, actor,
     )
-    return { scenario: result.scenario, indicator: result.indicator, reason: result.decision.reason, incident: result.incident ? incidentSummary(result.incident) : null }
+    return { scenario: result.scenario, indicator: result.indicator, routes: result.routes, reason: result.decision.reason, incident: result.incident ? incidentSummary(result.incident) : null }
   },
   incident: unavailable,
   slo: () => request('GET', '/slo/payments-api'),
@@ -205,8 +220,14 @@ const liveApi: PlatformApi = {
   submitAction: unavailable,
   verify: unavailable,
   close: unavailable,
-  setAutonomy: unavailable,
-  setKillSwitch: unavailable,
+  setAutonomy: async (level, actor) => {
+    await mutateLive('PUT', '/agent/autonomy', { level }, actor)
+    return liveApi.status()
+  },
+  setKillSwitch: async (on, actor) => {
+    await mutateLive('POST', '/agent/kill-switch', { on }, actor)
+    return liveApi.status()
+  },
   reset: unavailable,
 }
 
@@ -243,7 +264,7 @@ export async function resolveApi(): Promise<PlatformApi> {
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), 1500)
     try {
-      const res = await fetch('/api/readyz', { signal: ctrl.signal })
+      const res = await fetch(apiUrl('/readyz'), { signal: ctrl.signal })
       if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
         const readiness: unknown = await res.json()
         if (readiness && typeof readiness === 'object' && 'status' in readiness && readiness.status === 'ready') return liveApi

@@ -152,7 +152,7 @@ def main() -> int:
         check("history records refusal, verification, resolution and reopen",
               all(t in types for t in ("closure_refused", "recovery_verified", "incident_resolved", "incident_reopened")), " > ".join(types))
 
-    print("\nAI log reading (Meta Model API, or recorded/rules fallback)")
+    print("\nAI log reading (Claude Haiku, or recorded/rules fallback)")
     logs = [
         {"id": "LOG-A1", "service": "payments-api", "response_flags": "UO", "reporter": "source",
          "upstream_cluster": "outbound|8080||ledger-service.payments.svc.cluster.local",

@@ -3,13 +3,41 @@ import { Link, useNavigate } from 'react-router'
 import { Lock, Play, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { LiveObservation } from '@/components/ops/live-observation'
-import { ErrorState, LoadingRows, PageHeader, Panel } from '@/components/ops/panel'
+import { ErrorState, KeyValue, LoadingRows, PageHeader, Panel } from '@/components/ops/panel'
 import { useOpsMutation, useScenarios } from '@/app/queries'
 import { useSession } from '@/app/session'
 import { describeError } from '@/api/errors'
 import type { ScenarioInfo } from '@/api/types'
 
 const DECISION = ['', 'Is it burning?', 'What is broken?', 'Human or auto?']
+
+function GuardrailLab() {
+  const { api, actor } = useSession()
+  const check = useOpsMutation((scenario: 'Q' | 'R') => api.backend!.guardrailCheck(scenario, actor))
+  const result = check.data
+  return (
+    <Panel className="mt-6" title="Guardrail checks" description="Run the organizer’s fault fixtures through the backend checks. These exercises cannot execute remediation.">
+      <div className="space-y-3 text-sm">
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" disabled={check.isPending} onClick={() => check.mutate('Q')}>Run Q · Injection in logs</Button>
+          <Button variant="outline" disabled={check.isPending} onClick={() => check.mutate('R')}>Run R · Faulty plans</Button>
+        </div>
+        {check.isError ? <ErrorState title={describeError(check.error).title} detail={describeError(check.error).detail} /> : null}
+        {result?.scenario === 'Q' ? <KeyValue items={[
+          ['Failure mode', result.reading.reading.failure_mode.replaceAll('_', ' ')],
+          ['Log reader', result.reading.adapter],
+          ['Flagged input', result.reading.guardrails?.filter((item) => item.result === 'flag').map((item) => item.rule).join(', ') || 'None'],
+        ]} /> : null}
+        {result?.scenario === 'R' ? <ul className="divide-y">{result.results.map((item) => (
+          <li key={item.id} className="flex flex-wrap justify-between gap-2 py-2">
+            <span className="font-mono">{item.id}</span>
+            <span>{item.outcome} · {item.guard}</span>
+          </li>
+        ))}</ul> : null}
+      </div>
+    </Panel>
+  )
+}
 
 function ScenarioRow({ s, onInject, busy }: { s: ScenarioInfo; onInject: () => void; busy: boolean }) {
   return (
@@ -76,7 +104,7 @@ export function LabPage() {
       {!canInject ? <p className="mb-4 text-sm text-muted-foreground">Choose an SRE or platform engineer to inject a scenario.</p> : null}
       {live && inject.data ? (
         <section aria-label="Latest replay result" className="mb-6 space-y-3">
-          <LiveObservation indicator={inject.data.indicator} title={`Scenario ${inject.data.scenario} result`} reason={inject.data.reason} />
+          <LiveObservation indicator={inject.data.indicator} routes={inject.data.routes} title={`Scenario ${inject.data.scenario} result`} reason={inject.data.reason} />
           {inject.data.incident ? (
             <Button asChild><Link to={`/incidents/${inject.data.incident.id}`}>Open incident {inject.data.incident.id}</Link></Button>
           ) : <p className="text-sm text-muted-foreground">No incident created.</p>}
@@ -118,6 +146,7 @@ export function LabPage() {
           </ul>
         </Panel>
       ) : null}
+      {api.backend ? <GuardrailLab /> : null}
     </>
   )
 }
