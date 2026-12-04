@@ -51,6 +51,10 @@ type IncidentFilter struct {
 	Service  string
 	Limit    int
 	Cursor   int64 // return incidents with seq < Cursor; 0 = from the newest
+	// Synthetic incidents from the concurrency lab carry labels.drill. They are left out
+	// unless IncludeDrill is set, or Drill names one run.
+	Drill        string
+	IncludeDrill bool
 }
 
 // IncidentPage is one page of incidents.

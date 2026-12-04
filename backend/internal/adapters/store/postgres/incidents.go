@@ -71,6 +71,12 @@ func (s *Store) ListIncidents(ctx context.Context, f ports.IncidentFilter) (port
 	if f.Cursor > 0 {
 		add("seq < $%d", f.Cursor)
 	}
+	switch {
+	case f.Drill != "":
+		add("labels->>'drill' = $%d", f.Drill)
+	case !f.IncludeDrill:
+		where = append(where, "NOT (labels ? 'drill')")
+	}
 	args = append(args, f.Limit+1)
 	q := fmt.Sprintf("SELECT %s FROM incidents WHERE %s ORDER BY seq DESC LIMIT $%d", incidentCols, strings.Join(where, " AND "), len(args))
 	rows, err := s.pool.Query(ctx, q, args...)

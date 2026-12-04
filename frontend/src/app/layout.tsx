@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useState } from 'react'
-import { motion } from 'motion/react'
+import { motion, useReducedMotion } from 'motion/react'
 import { Link, matchPath, NavLink, Outlet, useLocation } from 'react-router'
-import { Activity, ChevronDown, ClipboardList, FlaskConical, LayoutGrid, Menu, Moon, OctagonX, SlidersHorizontal, Sun } from 'lucide-react'
+import { Activity, ChevronDown, ClipboardList, Cpu, FlaskConical, HeartPulse, LayoutGrid, Menu, Microscope, Moon, OctagonX, SlidersHorizontal, Sun } from 'lucide-react'
 import { backendRoles } from '@/api/backend'
 import type { AutonomyLevel, Role } from '@/api/types'
 import { getLastInstance } from '@/api/client'
@@ -21,8 +21,11 @@ const NAV = [
   { to: '/overview', label: 'Overview', icon: LayoutGrid, end: true },
   { to: '/incidents', label: 'Incidents', icon: Activity },
   { to: '/lab', label: 'Scenario Lab', icon: FlaskConical },
+  { to: '/advanced', label: 'Advanced analysis', icon: Microscope },
+  { to: '/concurrency', label: 'Concurrency lab', icon: Cpu },
   { to: '/slo', label: 'SLO and policy', icon: SlidersHorizontal },
   { to: '/audit', label: 'Audit log', icon: ClipboardList },
+  { to: '/platform', label: 'Platform health', icon: HeartPulse },
 ]
 
 const AUTONOMY: { value: AutonomyLevel; label: string; hint: string }[] = [
@@ -62,6 +65,7 @@ function initials(name: string) {
 }
 
 export function AppLayout() {
+  const reduceMotion = useReducedMotion()
   const { api, role, setRole, actor, theme, toggleTheme } = useSession()
   const status = useStatus()
   const incidents = useIncidents()
@@ -90,42 +94,44 @@ export function AppLayout() {
       </a>
 
       <header className="sticky top-0 z-40 border-b bg-surface/95 backdrop-blur-md lg:col-span-2 lg:row-start-1">
-        <div className="mx-auto flex min-h-14 w-full flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2 sm:flex-nowrap sm:px-6">
-          <Link to="/" className="flex shrink-0 items-center gap-2 rounded-md" aria-label="CHA-BAGAN OPS AI home">
-            <Mark className="size-7 shrink-0" />
-            <span className="hidden text-sm font-semibold tracking-tight sm:inline">CHA-BAGAN OPS AI</span>
-          </Link>
-          <svg viewBox="0 0 24 24" className="hidden size-5 shrink-0 text-border sm:block" aria-hidden>
-            <path d="M16 3 8 21" stroke="currentColor" strokeWidth="1.25" fill="none" />
-          </svg>
-          <div className="flex shrink-0 items-center gap-2">
-            <span className="hidden truncate text-sm md:inline">payments-api</span>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-full border bg-card px-1.5 text-xs text-muted-foreground sm:px-2">
-                  <span className={cn('size-1.5 rounded-full', instance ? 'bg-good' : 'bg-info')} aria-hidden />
-                  <span className="sr-only sm:not-sr-only">{instance ? `Live · ${instance}` : 'Preview'}</span>
-                </span>
-              </TooltipTrigger>
-              <TooltipContent className="max-w-xs">
-                {instance
-                  ? 'Connected to the platform API. The instance is the replica that answered the last request.'
-                  : 'Fixture preview. In automatic mode, the console uses the live API on page load if it reports ready.'}
-              </TooltipContent>
-            </Tooltip>
+        <div className="mx-auto flex min-h-14 w-full flex-col gap-2 px-4 py-2 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 items-center justify-between gap-2 lg:justify-start">
+            <Link to="/" className="flex min-w-0 items-center gap-2 rounded-md text-foreground" aria-label="CHA-BAGAN OPS AI home">
+              <Mark className="size-7 shrink-0" />
+              <span className="app-title truncate font-display text-sm font-semibold tracking-tight italic">CHA-BAGAN OPS AI</span>
+            </Link>
+            <svg viewBox="0 0 24 24" className="hidden size-5 shrink-0 text-border xl:block" aria-hidden>
+              <path d="M16 3 8 21" stroke="currentColor" strokeWidth="1.25" fill="none" />
+            </svg>
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="hidden text-sm xl:inline">payments-api</span>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span className="inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-full border bg-card px-1.5 text-xs text-muted-foreground sm:px-2">
+                    <span className={cn('size-1.5 rounded-full', instance ? 'bg-good' : 'bg-info')} aria-hidden />
+                    <span className="max-w-24 truncate sm:max-w-40">{instance ? `Live · ${instance}` : 'Preview'}</span>
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-xs">
+                  {instance
+                    ? 'Connected to the platform API. The instance is the replica that answered the last request.'
+                    : 'Fixture preview. In automatic mode, the console uses the live API on page load if it reports ready.'}
+                </TooltipContent>
+              </Tooltip>
+            </div>
           </div>
 
-          <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
             {api.mode === 'preview' ? (
               <>
                 <label htmlFor="autonomy" className="sr-only">
                   Autonomy
                 </label>
                 <Select value={level} onValueChange={(v) => autonomy.mutate(v as AutonomyLevel)} disabled={killOn}>
-                  <SelectTrigger id="autonomy" size="sm" aria-label="Autonomy" className="h-8 gap-2 rounded-md bg-card px-2.5 text-[13px] shadow-none">
+                  <SelectTrigger id="autonomy" size="sm" aria-label="Autonomy" className="h-8 min-w-0 gap-2 rounded-md bg-card px-2.5 text-[13px] shadow-none">
                     <SelectValue>
                       <span className="hidden text-muted-foreground lg:inline">Autonomy</span>
-                      <span className="font-medium">{AUTONOMY.find((a) => a.value === level)?.label}</span>
+                    <span className="truncate font-medium">{AUTONOMY.find((a) => a.value === level)?.label}</span>
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent align="end">
@@ -142,7 +148,7 @@ export function AppLayout() {
 
                 <label
                   className={cn(
-                    'flex h-8 cursor-pointer items-center gap-2 rounded-md border pr-1.5 pl-2.5 text-[13px] transition-colors',
+                    'flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-md border pr-1.5 pl-2.5 text-[13px] transition-colors',
                     killOn ? 'border-critical/40 bg-critical-soft text-critical' : 'bg-card text-muted-foreground hover:text-foreground',
                   )}
                 >
@@ -156,9 +162,9 @@ export function AppLayout() {
             ) : null}
 
             {api.mode === 'live' && status.data?.autonomy ? (
-              <label className="flex h-8 items-center gap-2 rounded-md border bg-card px-2 text-[13px]">
+              <label className="flex h-8 min-w-0 max-w-fit items-center gap-2 rounded-md border bg-card px-2 text-[13px]">
                 <span className="hidden lg:inline">Agent autonomy</span>
-                <select aria-label="Agent autonomy" className="bg-card font-medium" value={level}
+                <select aria-label="Agent autonomy" className="min-w-0 truncate bg-card font-medium" value={level}
                   disabled={killOn || autonomy.isPending || (role !== 'sre' && role !== 'platform')}
                   onChange={(e) => autonomy.mutate(e.target.value as AutonomyLevel)}>
                   {AUTONOMY.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
@@ -166,7 +172,7 @@ export function AppLayout() {
               </label>
             ) : null}
             {api.mode === 'live' && status.data?.killSwitch != null ? (
-              <label className={cn('flex h-8 items-center gap-2 rounded-md border px-2 text-[13px]', killOn ? 'border-critical/40 bg-critical-soft text-critical' : 'bg-card text-muted-foreground')}>
+              <label className={cn('flex h-8 shrink-0 items-center gap-2 rounded-md border px-2 text-[13px]', killOn ? 'border-critical/40 bg-critical-soft text-critical' : 'bg-card text-muted-foreground')}>
                 <OctagonX className="size-3.5" aria-hidden />
                 <span className="hidden md:inline">Kill switch</span>
                 <Switch checked={killOn} disabled={kill.isPending || (role !== 'sre' && role !== 'platform')} onCheckedChange={(v) => kill.mutate(v)} aria-label="Pause simulated remediation" />
@@ -180,7 +186,7 @@ export function AppLayout() {
                 id="role"
                 size="sm"
                 aria-label={`Acting as ${user.name}, ${user.title}`}
-                className="h-8 gap-2 rounded-md border-transparent bg-transparent pr-2 pl-1 text-[13px] shadow-none hover:bg-muted"
+                className="h-8 shrink-0 gap-2 rounded-md border-transparent bg-transparent pr-2 pl-1 text-[13px] shadow-none hover:bg-muted"
               >
                 <SelectValue>
                   <span className="flex size-6 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">{initials(user.name)}</span>
@@ -203,7 +209,7 @@ export function AppLayout() {
               </SelectContent>
             </Select>
 
-            <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} className="text-muted-foreground">
+            <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} className="ml-auto shrink-0 text-muted-foreground">
               {theme === 'dark' ? <Sun /> : <Moon />}
             </Button>
           </div>
@@ -274,7 +280,7 @@ export function AppLayout() {
       <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1280px] flex-1 px-4 pt-8 pb-16 outline-none sm:px-6 lg:col-start-2 lg:row-start-3">
         <ErrorBoundary key={location.pathname}>
           <Suspense fallback={<LoadingRows rows={6} />}>
-            <motion.div key={location.pathname} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }}>
+            <motion.div key={location.pathname} initial={reduceMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: reduceMotion ? 0 : 0.15 }}>
               <Outlet />
             </motion.div>
           </Suspense>

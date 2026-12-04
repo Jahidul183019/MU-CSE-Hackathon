@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { Lock, Play, RotateCcw } from 'lucide-react'
+import { ArrowRight, Lock, Play, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { LiveObservation } from '@/components/ops/live-observation'
 import { ErrorState, KeyValue, LoadingRows, PageHeader, Panel } from '@/components/ops/panel'
@@ -129,7 +129,11 @@ export function LabPage() {
         </Panel>
       ) : null}
 
-      {part2.length ? (
+      {live ? (
+        <Panel className="mt-6" title="Advanced scenarios" description="Inspect 72-hour indicators, evidence, and change attribution for scenarios I–Q.">
+          <Button variant="outline" asChild><Link to="/advanced">Open advanced analysis <ArrowRight aria-hidden /></Link></Button>
+        </Panel>
+      ) : part2.length ? (
         <Panel className="mt-6" title="Advanced scenarios" description="Scenarios I–R · 72-hour counters, OTLP telemetry and agent faults" bodyClassName="p-0">
           <ul className="divide-y">
             {part2.map((s) => (

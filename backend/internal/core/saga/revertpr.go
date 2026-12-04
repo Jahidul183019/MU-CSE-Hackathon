@@ -90,7 +90,11 @@ func RevertSteps(host ports.GitHost, pr domain.RevertPR, opt Options) ([]Step, *
 				return fmt.Sprintf("opened PR #%d %s", s.Number, s.URL), err
 			},
 			Compensate: func(ctx context.Context) (string, error) {
-				return fmt.Sprintf("closed PR #%d unmerged", st.Number), host.ClosePR(ctx, pr.Repository, st.Number)
+				err := host.ClosePR(ctx, pr.Repository, st.Number)
+				if err == nil && st.State == "open" {
+					st.State = "closed" // a merged PR stays merged; its revert is recorded by the merge undo
+				}
+				return fmt.Sprintf("closed PR #%d unmerged", st.Number), err
 			},
 		},
 		{
@@ -119,6 +123,9 @@ func RevertSteps(host ports.GitHost, pr domain.RevertPR, opt Options) ([]Step, *
 			},
 			Compensate: func(ctx context.Context) (string, error) {
 				sha, err := host.RevertMerge(ctx, pr.Repository, st.MergeSHA)
+				if err == nil {
+					st.State = "merged, reverted"
+				}
 				return "reverted merge " + short(st.MergeSHA) + " with " + short(sha), err
 			},
 		},

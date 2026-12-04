@@ -137,6 +137,9 @@ func TestGitSagaSyncFailureRevertsMergeClosesPRDeletesBranch(t *testing.T) {
 	if p, _ := host.PR(st.Number); p.State != "merged" {
 		t.Fatalf("a merged PR stays merged; its effect is undone by a revert commit: %s", p.State)
 	}
+	if st.State != "merged, reverted" {
+		t.Fatalf("the reported state must show the revert: %q", st.State)
+	}
 }
 
 func TestGitSagaCIFailureClosesPR(t *testing.T) {
@@ -149,5 +152,8 @@ func TestGitSagaCIFailureClosesPR(t *testing.T) {
 	}
 	if p, _ := host.PR(st.Number); p.State != "closed" || host.BranchExists(pr.Repository, pr.Branch) {
 		t.Fatalf("a red PR is closed and its branch deleted: %+v", p)
+	}
+	if st.State != "closed" {
+		t.Fatalf("the reported state must match the host: %q", st.State)
 	}
 }
