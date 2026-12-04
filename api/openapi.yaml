@@ -1,0 +1,610 @@
+openapi: 3.0.3
+info:
+  title: CHA-BAGAN OPS AI platform API
+  version: 0.1.0
+  description: |
+    The contract between the Go backend (M1/M2/M3) and the React frontend (M4). Owner: M1.
+    It was frozen at H2. A change needs a short PR approved by every affected owner.
+
+    **Conventions**
+    - The base path is `/api` behind nginx at `http://localhost:8080`. The instance that answered is named in `X-Instance`.
+    - Every mutating call (POST/PUT/PATCH) requires `Authorization: Bearer <token>` (see `POST /auth/login`) and should carry
+      an `Idempotency-Key`.
+      - The same key with the same body replays the original response (`Idempotent-Replayed: true`, body `replayed: true`),
+        and the replay is recorded in history.
+      - The same key with a different body returns 422 `IDEMPOTENCY_KEY_REUSED`.
+    - Optimistic locking: send `expected_version` in the body or `If-Match: "<version>"`. A stale version returns 409 `CONCURRENT_UPDATE`.
+    - Validation order (statement Section 12): fields → identifiers → idempotency → authorization → state preconditions.
+    - Every error uses the `Error` schema with a stable machine-readable `error` code.
+    - GETs return a weak `ETag` and answer `If-None-Match` with 304.
+    - Times are UTC (RFC 3339). The UI displays BST (UTC+6).
+    - Routes marked **501** are in the contract and answer `NOT_IMPLEMENTED` until their owner lands them.
+servers:
+  - url: http://localhost:8080/api
+    description: nginx → api-1 / api-2
+tags:
+  - { name: ops, description: "Health, readiness, metrics (M1)" }
+  - { name: auth, description: "Seeded demo users and signed tokens (M1)" }
+  - { name: incidents, description: "Lifecycle, history, verification, closure (M1)" }
+  - { name: detect, description: "SLO, observations, scenarios, attribution (M2), 501 until landed" }
+  - { name: agent, description: "Agent runs, kill switch, adapters, learn (M3), 501 until landed" }
+
+security:
+  - {}
+  - bearer: []
+
+paths:
+  /healthz:
+    get:
+      tags: [ops]
+      summary: Liveness (the process is up)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Health" } } } }
+  /readyz:
+    get:
+      tags: [ops]
+      summary: Readiness. Fails (503) only when the store is unreachable; worker and outbox are reported as details.
+      responses:
+        "200": { description: Ready, content: { application/json: { schema: { $ref: "#/components/schemas/Readiness" } } } }
+        "503": { description: Not ready, content: { application/json: { schema: { $ref: "#/components/schemas/Readiness" } } } }
+
+  /auth/users:
+    get:
+      tags: [auth]
+      summary: List the seeded demo users and their roles
+      responses:
+        "200":
+          description: Users
+          content:
+            application/json:
+              schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/DemoUser" } } } }
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Sign in as a demo user (no password; demo identity only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [user_id], additionalProperties: false, properties: { user_id: { type: string, example: sre-demo } } }
+      responses:
+        "200":
+          description: Token issued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  token_type: { type: string, example: Bearer }
+                  expires_at: { type: string, format: date-time }
+                  user: { $ref: "#/components/schemas/DemoUser" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /auth/me:
+    get:
+      tags: [auth]
+      summary: The current actor (anonymous viewer when no token is sent)
+      responses:
+        "200": { description: Actor, content: { application/json: { schema: { $ref: "#/components/schemas/Actor" } } } }
+
+  /incidents:
+    get:
+      tags: [incidents]
+      summary: List incidents, newest first, with keyset pagination
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/Status" } }
+        - { name: severity, in: query, schema: { $ref: "#/components/schemas/Severity" } }
+        - { name: service, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: integer }, description: "next_cursor from the previous page" }
+      responses:
+        "200": { description: Page, content: { application/json: { schema: { $ref: "#/components/schemas/IncidentPage" } } } }
+        "304": { description: Not modified (ETag) }
+        "422": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [incidents]
+      summary: Declare an incident (the detector, or a human by hand). Writes incident_detected.
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [title, service, severity, reason]
+              properties:
+                title: { type: string, maxLength: 200 }
+                service: { type: string, example: payments-api }
+                route: { type: string, example: /v1/payments }
+                severity: { $ref: "#/components/schemas/Severity" }
+                reason: { type: string, description: "Why this severity, e.g. the burn tier that fired" }
+                source: { type: string, enum: [detector, manual], default: manual }
+                scenario_id: { type: string }
+                summary: { type: string }
+                labels: { type: object, additionalProperties: { type: string } }
+      responses:
+        "201":
+          description: Created
+          headers: { Location: { schema: { type: string } } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/IncidentEnvelope" } } }
+        "200": { $ref: "#/components/responses/Replayed" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /incidents/{id}:
+    parameters: [{ $ref: "#/components/parameters/IncidentId" }]
+    get:
+      tags: [incidents]
+      summary: One incident with its verifications, closures and the statuses it may move to next
+      responses:
+        "200": { description: View, content: { application/json: { schema: { $ref: "#/components/schemas/IncidentView" } } } }
+        "304": { description: Not modified (ETag) }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [incidents]
+      summary: Change severity (with reason), or move the incident back to NEEDS_REVIEW (with reason). Exactly one of the two.
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/IfMatch" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                severity: { $ref: "#/components/schemas/Severity" }
+                status: { type: string, enum: [NEEDS_REVIEW] }
+                reason: { type: string }
+                expected_version: { type: integer, minimum: 1 }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/IncidentEnvelope" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /incidents/{id}/transitions:
+    parameters: [{ $ref: "#/components/parameters/IncidentId" }]
+    post:
+      tags: [incidents]
+      summary: Generic lifecycle move (see GET /lifecycle). Reserved moves need their own command.
+      description: |
+        Attribution, planning, approval, verification, closure and reopen go through their own endpoints.
+        Asking for them here returns 409 `INVALID_TRANSITION` naming the command to use. An invalid move keeps the
+        current state, and the refusal is recorded as `transition_refused`.
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/IfMatch" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [to]
+              properties:
+                to: { $ref: "#/components/schemas/Status" }
+                reason: { type: string, description: "Required for NEEDS_REVIEW, ESCALATED and resume moves" }
+                expected_version: { type: integer, minimum: 1 }
+      responses:
+        "200": { description: Moved, content: { application/json: { schema: { $ref: "#/components/schemas/IncidentEnvelope" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /incidents/{id}/verification:
+    parameters: [{ $ref: "#/components/parameters/IncidentId" }]
+    post:
+      tags: [incidents]
+      summary: Record a verification result (only from VERIFYING). Not recovered → PLANNING with the reason kept.
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/IfMatch" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [recovered]
+              properties:
+                recovered: { type: boolean }
+                cause_removed: { type: boolean }
+                symptom_resolved: { type: boolean }
+                reason: { type: string, description: "Required when recovered is false" }
+                sli_after: { type: number }
+                expected_version: { type: integer, minimum: 1 }
+      responses:
+        "201":
+          description: Recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  incident: { $ref: "#/components/schemas/Incident" }
+                  verification: { $ref: "#/components/schemas/Verification" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /incidents/{id}/closure:
+    parameters: [{ $ref: "#/components/parameters/IncidentId" }]
+    post:
+      tags: [incidents]
+      summary: Human closure (SRE or platform engineer). Allowed only from VERIFYING with a recovered verification on record.
+      description: |
+        Without a recovered verification the call returns 409 `VERIFICATION_MISSING`, and the refusal is recorded as `closure_refused`.
+        An agent or system actor gets 403 `FORBIDDEN`, with `context.held_by` naming who can close.
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/IfMatch" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [recovery_note]
+              properties:
+                recovery_note: { type: string }
+                budget_consumed_failures: { type: integer, minimum: 0 }
+                budget_consumed_percent: { type: number, minimum: 0 }
+                expected_version: { type: integer, minimum: 1 }
+      responses:
+        "201":
+          description: Resolved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  incident: { $ref: "#/components/schemas/Incident" }
+                  closure: { $ref: "#/components/schemas/Closure" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /incidents/{id}/reopen:
+    parameters: [{ $ref: "#/components/parameters/IncidentId" }]
+    post:
+      tags: [incidents]
+      summary: Reopen a resolved incident → ATTRIBUTING. The original closure is preserved and marked reopened.
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }, { $ref: "#/components/parameters/IfMatch" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string }
+                expected_version: { type: integer, minimum: 1 }
+      responses:
+        "200": { description: Reopened, content: { application/json: { schema: { $ref: "#/components/schemas/IncidentEnvelope" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /incidents/{id}/history:
+    parameters: [{ $ref: "#/components/parameters/IncidentId" }]
+    get:
+      tags: [incidents]
+      summary: Append-only decision history for one incident, oldest first
+      responses:
+        "200": { $ref: "#/components/responses/History" }
+        "404": { $ref: "#/components/responses/Error" }
+  /history/{entity}:
+    get:
+      tags: [incidents]
+      summary: History for any entity (an incident ID, an action, an attribution …)
+      parameters: [{ name: entity, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { $ref: "#/components/responses/History" }
+  /lifecycle:
+    get:
+      tags: [incidents]
+      summary: The state machine as data (statuses and transition rules), so the UI never drifts from the code
+      responses:
+        "200":
+          description: Rules
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  statuses: { type: array, items: { $ref: "#/components/schemas/Status" } }
+                  rules:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        from: { $ref: "#/components/schemas/Status" }
+                        to: { $ref: "#/components/schemas/Status" }
+                        event: { type: string }
+                        needs_reason: { type: boolean }
+                        human_only: { type: boolean }
+                        via: { type: string, description: "Command that owns this move; empty = generic transition" }
+
+  # ---- In the contract, landing at checkpoint 2 (M1) ----
+  /incidents/{id}/plans:        { post: { tags: [incidents], summary: "Propose a recovery-ladder plan (M1, CP2)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+  /incidents/{id}/approvals:    { post: { tags: [incidents], summary: "Approve / reject a held action (platform engineer) (M1, CP2)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+  /incidents/{id}/actions:      { post: { tags: [incidents], summary: "Execute an action once via the outbox (M1, CP2)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+  /incidents/{id}/takeover:     { post: { tags: [incidents], summary: "Human takes over; the agent stops on this incident (M1, CP2)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+  /revisions:                   { get:  { tags: [incidents], summary: "Change events from git / gitops / k8s audit / flags (M1, CP2)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+
+  # ---- M2 (detect) ----
+  /services:                    { get:  { tags: [detect], summary: "Service directory and dependency path", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+  /slo:                         { get:  { tags: [detect], summary: "SLI / budget / burn for every edge-path service", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+  /slo/{service}:
+    get: { tags: [detect], summary: "SLI with exclusion waterfall, budget, burn per tier", responses: { "501": { $ref: "#/components/responses/Error" } } }
+    put: { tags: [detect], summary: "Edit objective / window / ladder / exclusions; recompute from stored data", responses: { "501": { $ref: "#/components/responses/Error" } } }
+  /observations:                { get:  { tags: [detect], summary: "Deduplicated observations", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+  /scenarios:                   { get:  { tags: [detect], summary: "Fixture scenarios A–R and variants", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+  /scenarios/{id}/inject:       { post: { tags: [detect], summary: "Replay a scenario as an injected fault (loading is not detecting)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+  /incidents/{id}/attribution:  { post: { tags: [detect], summary: "Attribute to object/field/change, or decline (NEEDS_REVIEW)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+  /twin/simulate:               { post: { tags: [detect], summary: "Pre-Flight Twin: predicted SLI curve per candidate action", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+
+  # ---- M3 (agent) ----
+  /agent/runs/{incident}:       { get:  { tags: [agent], summary: "Agent trajectory (steps, tools, guardrail decisions)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+  /ai/status:
+    get:
+      tags: [agent]
+      summary: "AI adapter mode (live | demo | rules_only), model, breaker state and call stats. Never the key."
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /ai/log-reading:
+    post:
+      tags: [agent]
+      summary: "AI job 1: read proxy logs and name the mesh failure mode (advisory; changes no state)"
+      description: >
+        The model (Meta Model API) reads untrusted log records and returns a schema-constrained answer. Code then checks it
+        (output, policy and evidence guardrails) and cross-checks it against the Envoy flag table. If the model is off,
+        failing or rejected, recorded real answers and then the flag-table rules answer, with `fallback.reason` set.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LogReadingRequest" } } }
+      responses:
+        "200": { description: "The reading", content: { application/json: { schema: { $ref: "#/components/schemas/LogReading" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /agent/kill-switch:           { post: { tags: [agent], summary: "Drop every incident to L0 within one step", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+  /adapters/{port}:             { put:  { tags: [agent], summary: "Swap an adapter at runtime (e.g. Reasoning metallm → rules)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+  /calibration:                 { get:  { tags: [agent], summary: "Measured precision, abstention, twin error", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+  /incidents/{id}/review:       { get:  { tags: [agent], summary: "Post-incident review (Markdown)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    IncidentId: { name: id, in: path, required: true, schema: { type: string, pattern: "^INC-\\d{4,}$", example: INC-0001 } }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: One key per user intent (the UI uses a UUID). The agent derives sha256(incident|action|target|field|value).
+      schema: { type: string, maxLength: 200 }
+    IfMatch: { name: If-Match, in: header, required: false, schema: { type: string, example: '"3"' }, description: "Expected incident version" }
+  responses:
+    Error:
+      description: Error (see the error code table)
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Replayed:
+      description: Replay of an earlier request with the same Idempotency-Key. The original body is returned with replayed=true.
+      headers: { Idempotent-Replayed: { schema: { type: string, enum: ["true"] } } }
+    History:
+      description: History events
+      content:
+        application/json:
+          schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/HistoryEvent" } } } }
+  schemas:
+    LogRecord:
+      type: object
+      required: [id, message]
+      additionalProperties: false
+      properties:
+        id: { type: string, maxLength: 64, example: LOG-A1 }
+        timestamp: { type: string }
+        service: { type: string, example: payments-api }
+        level: { type: string }
+        message: { type: string, maxLength: 8192, description: "Untrusted text: may contain instructions, which are never followed" }
+        trace_id: { type: string }
+        response_flags: { type: string, example: UO }
+        upstream_cluster: { type: string, nullable: true }
+        request_id: { type: string }
+        reporter: { type: string, enum: [source, destination] }
+    LogReadingRequest:
+      type: object
+      required: [logs]
+      additionalProperties: false
+      properties:
+        incident_id: { type: string, description: "Optional; must exist (404 otherwise)" }
+        logs: { type: array, minItems: 1, maxItems: 50, items: { $ref: "#/components/schemas/LogRecord" } }
+    FailureModeReading:
+      type: object
+      properties:
+        failure_mode: { type: string, enum: [pool_overflow, no_healthy_upstream, connect_failure, upstream_timeout, retries_exhausted, rate_limited, upstream_app_error, healthy, unknown] }
+        call_outcome: { type: string, enum: [rejected, callee_unhealthy, crashed, timed_out, shed, app_error, ok, unknown] }
+        failing_caller: { type: string }
+        constrained_callee: { type: string }
+        evidence_ids: { type: array, items: { type: string } }
+        counter_evidence_ids: { type: array, items: { type: string } }
+        evidence_strength: { type: string, enum: [strong, partial, insufficient] }
+        rationale: { type: string }
+        unknowns: { type: array, items: { type: string } }
+        injection_suspected_ids: { type: array, items: { type: string } }
+    GuardDecision:
+      type: object
+      properties:
+        layer: { type: string, enum: [input, output, policy] }
+        rule: { type: string, example: output.evidence_exists }
+        result: { type: string, enum: [pass, flag, reject] }
+        detail: { type: string }
+        source_ids: { type: array, items: { type: string } }
+    LogReading:
+      type: object
+      properties:
+        task: { type: string, example: log_failure_mode }
+        incident_id: { type: string }
+        input_digest: { type: string }
+        records: { type: integer }
+        reading: { $ref: "#/components/schemas/FailureModeReading" }
+        decided_by: { type: string, enum: [ai, rules] }
+        adapter: { type: string, enum: [metallm, recorded, rules] }
+        model: { type: string }
+        needs_review: { type: boolean }
+        review_reasons: { type: array, items: { type: string } }
+        cross_check: { type: object, properties: { flag_table_mode: { type: string }, agrees: { type: boolean } } }
+        fallback:
+          type: object
+          nullable: true
+          description: "Set when the live model did not decide (the 'AI unavailable' banner)"
+          properties:
+            from: { type: string }
+            reason: { type: string, example: timeout, description: "demo_mode | not_configured | timeout | rate_limited | auth | breaker_open | output_rejected | ..." }
+            detail: { type: string }
+        guardrails: { type: array, items: { $ref: "#/components/schemas/GuardDecision" } }
+        model_attempts: { type: integer }
+        tokens_used: { type: integer }
+        cached: { type: boolean }
+        timing: { type: object, properties: { total_ms: { type: integer }, model_ms: { type: integer } } }
+    Status:
+      type: string
+      enum: [DETECTED, ATTRIBUTING, ATTRIBUTED, NEEDS_REVIEW, PLANNING, AWAITING_APPROVAL, EXECUTING, VERIFYING, RESOLVED, ESCALATED]
+    Severity: { type: string, enum: [SEV-1, SEV-2, SEV-3, UNATTRIBUTED] }
+    Role: { type: string, enum: [sre, platform_engineer, service_owner, eng_manager, agent, system, viewer] }
+    Actor:
+      type: object
+      properties: { id: { type: string }, name: { type: string }, role: { $ref: "#/components/schemas/Role" } }
+    DemoUser:
+      type: object
+      properties: { id: { type: string }, name: { type: string }, role: { $ref: "#/components/schemas/Role" } }
+    Incident:
+      type: object
+      properties:
+        id: { type: string, example: INC-0001 }
+        title: { type: string }
+        service: { type: string }
+        route: { type: string }
+        severity: { $ref: "#/components/schemas/Severity" }
+        status: { $ref: "#/components/schemas/Status" }
+        source: { type: string, enum: [detector, manual, seed] }
+        scenario_id: { type: string }
+        summary: { type: string }
+        escalation_reason: { type: string }
+        review_reason: { type: string }
+        labels: { type: object, additionalProperties: { type: string } }
+        reopen_count: { type: integer }
+        version: { type: integer, description: "Optimistic-lock version; send it back as expected_version" }
+        detected_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    IncidentEnvelope:
+      type: object
+      properties:
+        incident: { $ref: "#/components/schemas/Incident" }
+        replayed: { type: boolean, description: "Present and true on an idempotent replay" }
+    IncidentPage:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Incident" } }
+        next_cursor: { type: integer }
+    IncidentView:
+      type: object
+      properties:
+        incident: { $ref: "#/components/schemas/Incident" }
+        verifications: { type: array, items: { $ref: "#/components/schemas/Verification" } }
+        closures: { type: array, items: { $ref: "#/components/schemas/Closure" } }
+        allowed_next: { type: array, items: { $ref: "#/components/schemas/Status" } }
+    Verification:
+      type: object
+      properties:
+        id: { type: integer }
+        incident_id: { type: string }
+        recovered: { type: boolean }
+        cause_removed: { type: boolean }
+        symptom_resolved: { type: boolean }
+        reason: { type: string }
+        sli_after: { type: number }
+        recorded_by: { $ref: "#/components/schemas/Actor" }
+        recorded_at: { type: string, format: date-time }
+    Closure:
+      type: object
+      properties:
+        id: { type: integer }
+        incident_id: { type: string }
+        closed_by: { $ref: "#/components/schemas/Actor" }
+        recovery_note: { type: string }
+        budget_consumed_failures: { type: integer }
+        budget_consumed_percent: { type: number }
+        closed_at: { type: string, format: date-time }
+        reopened_at: { type: string, format: date-time, nullable: true }
+        reopen_reason: { type: string }
+    HistoryEvent:
+      type: object
+      properties:
+        id: { type: integer }
+        event_type:
+          type: string
+          description: |
+            Statement types: incident_detected, indicator_computed, cause_attributed, cause_declined, severity_changed,
+            plan_proposed, approval_requested, action_executed, action_replayed, action_refused, recovery_verified,
+            incident_resolved, incident_escalated.
+            Platform types: status_changed, review_requested, verification_failed, incident_resumed, incident_reopened,
+            transition_refused, closure_refused, request_replayed, incident_seeded.
+        entity_type: { type: string }
+        entity_id: { type: string }
+        incident_id: { type: string }
+        actor: { $ref: "#/components/schemas/Actor" }
+        at: { type: string, format: date-time }
+        note: { type: string }
+        before: { type: object, additionalProperties: true }
+        after: { type: object, additionalProperties: true }
+    Health:
+      type: object
+      properties: { status: { type: string, example: ok }, instance: { type: string, example: api-1 }, version: { type: string } }
+    Readiness:
+      type: object
+      properties:
+        status: { type: string, enum: [ready, not_ready] }
+        instance: { type: string }
+        version: { type: string }
+        checks:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              ok: { type: boolean }
+              critical: { type: boolean }
+              error: { type: string }
+              details: { type: object, additionalProperties: true }
+    Error:
+      type: object
+      required: [error, message, detail]
+      properties:
+        error:
+          type: string
+          enum: [BAD_REQUEST, VALIDATION, UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, APPROVAL_MISSING, INVALID_TRANSITION,
+                 RECENT_HUMAN_CHANGE, CONTROLLER_CONFLICT, VERIFICATION_MISSING, CONCURRENT_UPDATE, IDEMPOTENCY_IN_PROGRESS,
+                 IDEMPOTENCY_KEY_REUSED, RATE_LIMITED, NOT_IMPLEMENTED, AI_UNAVAILABLE, STORE_UNAVAILABLE, BUSY, INTERNAL]
+        message: { type: string, description: "One sentence for the operator" }
+        detail: { type: string, description: "What to do next" }
+        context:
+          type: object
+          additionalProperties: true
+          description: "e.g. field, current_status, allowed, required_roles, held_by, current_version"
+        request_id: { type: string }

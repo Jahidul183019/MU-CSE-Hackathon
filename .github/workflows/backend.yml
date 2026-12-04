@@ -1,0 +1,107 @@
+# Backend CI (owner M1). Keeps main green: format, vet, lint, tests (unit, HTTP, architecture,
+# race), Postgres integration, vulnerability scan and secret scan.
+name: backend
+
+on:
+  push:
+    branches: [main]
+    paths: ["backend/**", "deploy/**", "api/**", "config/**", ".github/workflows/backend.yml"]
+  pull_request:
+    paths: ["backend/**", "deploy/**", "api/**", "config/**", ".github/workflows/backend.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: backend
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: chabagan_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d chabagan_test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: go vet
+        run: go vet ./...
+      - name: Unit, HTTP, architecture and Postgres integration tests (race detector)
+        env:
+          TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/chabagan_test?sslmode=disable
+        run: go test -race -count=1 ./...
+      - name: Build all binaries
+        run: go build ./cmd/...
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.12   # must be built with Go >= go.mod (1.26)
+          working-directory: backend
+
+  vuln:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  secrets:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  compose:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose file is valid
+        run: docker compose -f deploy/docker-compose.yml config -q
+      - name: Two-instance stack starts and passes the smoke test
+        run: |
+          docker compose -f deploy/docker-compose.yml up -d --build --wait
+          docker compose -f deploy/docker-compose.yml --profile tools run --rm seed /app/seed -reset
+          docker compose -f deploy/docker-compose.yml restart api-1 api-2 worker
+          sleep 8
+          python3 scripts/smoke_test.py
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f deploy/docker-compose.yml logs --tail=200

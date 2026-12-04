@@ -1,0 +1,60 @@
+# Directory ownership (docs/PLAN.md section 15): you edit your own folders; anything else goes through
+# a small PR that the owner approves. Replace the placeholders with each member's GitHub handle.
+#   M1 = Backend & Platform   M2 = Anomaly Detection & Data   M3 = AI & Security   M4 = Frontend, QA & Slides
+
+*                                         @M1-HANDLE
+
+# Contracts (frozen at H2; changes need every affected owner)
+/api/openapi.yaml                         @M1-HANDLE @M2-HANDLE @M3-HANDLE @M4-HANDLE
+/backend/internal/core/domain/            @M1-HANDLE @M2-HANDLE @M3-HANDLE
+/backend/internal/core/ports/             @M1-HANDLE @M2-HANDLE @M3-HANDLE
+/backend/go.mod                           @M1-HANDLE
+/backend/go.sum                           @M1-HANDLE
+
+# M1: platform
+/backend/cmd/                             @M1-HANDLE
+/backend/internal/core/lifecycle/         @M1-HANDLE
+/backend/internal/core/incident/          @M1-HANDLE
+/backend/internal/core/events/            @M1-HANDLE
+/backend/internal/core/safety/            @M1-HANDLE
+/backend/internal/core/remediation/       @M1-HANDLE
+/backend/internal/adapters/store/         @M1-HANDLE
+/backend/internal/adapters/changes/       @M1-HANDLE
+/backend/internal/adapters/remediation/   @M1-HANDLE
+/backend/internal/http/                   @M1-HANDLE
+/backend/internal/platform/               @M1-HANDLE
+/backend/internal/worker/                 @M1-HANDLE
+/backend/migrations/                      @M1-HANDLE
+/deploy/                                  @M1-HANDLE
+/config/platform.example.yaml             @M1-HANDLE
+
+# M2: detection (own route and wiring files; migrations 0100-0199)
+/backend/cmd/api/wire_detect.go           @M2-HANDLE
+/backend/cmd/worker/wire_detect.go        @M2-HANDLE
+/backend/cmd/ingest/                      @M2-HANDLE
+/backend/internal/http/routes_detect.go   @M2-HANDLE
+/backend/internal/core/detect/            @M2-HANDLE
+/backend/internal/core/correlate/         @M2-HANDLE
+/backend/internal/core/blast/             @M2-HANDLE
+/backend/internal/core/attribution/       @M2-HANDLE
+/backend/internal/core/twin/              @M2-HANDLE
+/backend/internal/adapters/telemetry/     @M2-HANDLE
+/backend/migrations/01*                   @M2-HANDLE
+/config/slo*.yaml                         @M2-HANDLE
+
+# M3: AI, agent, security (own route and wiring files; migrations 0200-0299)
+/backend/cmd/api/wire_agent.go            @M3-HANDLE
+/backend/cmd/worker/wire_agent.go         @M3-HANDLE
+/backend/internal/http/routes_agent.go    @M3-HANDLE
+/backend/internal/core/agent/             @M3-HANDLE
+/backend/internal/core/learn/             @M3-HANDLE
+/backend/internal/adapters/reasoning/     @M3-HANDLE
+/backend/migrations/02*                   @M3-HANDLE
+/config/agent*.yaml                       @M3-HANDLE
+/security/                                @M3-HANDLE
+
+# M4: frontend, QA, docs
+/frontend/                                @M4-HANDLE
+/backend/test/scenarios/                  @M4-HANDLE
+/docs/STATUS.md                           @M4-HANDLE
+/README.md                                @M4-HANDLE

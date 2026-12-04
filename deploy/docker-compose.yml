@@ -1,0 +1,135 @@
+# CHA-BAGAN OPS AI: local stack (owner M1). From the repo root:
+#   make up            (or: docker compose -f deploy/docker-compose.yml up -d --build)
+#
+#   browser --> nginx :8080 --+--> api-1 :8001 --+
+#                             +--> api-2 :8002 --+--> postgres (one shared store)
+#                                       worker --+    (outbox, heartbeat, scheduler)
+#
+# R17: two stateless API instances behind nginx. Stop either one, and the other serves.
+name: chabagan
+
+x-backend: &backend
+  build:
+    context: ../backend
+  image: chabagan-backend:dev
+  volumes:
+    - ../config:/app/config:ro
+    - ../fixtures:/app/fixtures:ro            # organiser fixtures for R1 detection (read-only)
+    - ../backend/certs:/app/extra-certs:ro   # local TLS-inspection roots (gitignored); empty elsewhere
+  depends_on:
+    postgres:
+      condition: service_healthy
+  restart: unless-stopped
+  stop_grace_period: 15s   # graceful shutdown drains in-flight requests (10s)
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgres://chabagan:${POSTGRES_PASSWORD:-chabagan-dev}@postgres:5432/chabagan?sslmode=disable
+  AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:-}          # empty = insecure dev secret, logged as a warning
+  CONFIG_FILE: /app/config/platform.yaml             # falls back to platform.example.yaml
+  FIXTURES_DIR: /app/fixtures/corrected               # R1 scenarios (Section 17 corrected readings)
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  APP_VERSION: ${APP_VERSION:-dev}
+  SSL_CERT_DIR: /etc/ssl/certs:/app/extra-certs
+  LLM_BASE_URL: ${LLM_BASE_URL:-https://api.meta.ai/v1}   # Meta Model API (M3); server-side only
+  LLM_MODEL: ${LLM_MODEL:-muse-ember-1.0}                 # fastest model that passes the eval (docs/AI_EVAL.md)
+  LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-minimal}
+  LLM_API_KEY: ${LLM_API_KEY:-}                           # empty = recordings + rules only
+  LLM_TIMEOUT_S: ${LLM_TIMEOUT_S:-15}                     # per attempt
+  LLM_BUDGET_S: ${LLM_BUDGET_S:-20}                       # whole live attempt incl. one repair; under the 30s handler timeout
+  DEMO_MODE: ${DEMO_MODE:-false}                          # true = recorded answers, then rules; no network
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: chabagan
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chabagan-dev}
+      POSTGRES_DB: chabagan
+    command: ["postgres", "-c", "max_connections=100"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # Not published to the host: use `make psql` (docker compose exec) for debugging.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chabagan -d chabagan"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  api-1:
+    <<: *backend
+    command: ["/app/api"]
+    environment:
+      <<: *backend-env
+      INSTANCE_ID: api-1
+      HTTP_ADDR: ":8001"
+    ports:
+      - "127.0.0.1:8001:8001"
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8001/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  api-2:
+    <<: *backend
+    command: ["/app/api"]
+    environment:
+      <<: *backend-env
+      INSTANCE_ID: api-2
+      HTTP_ADDR: ":8002"
+    ports:
+      - "127.0.0.1:8002:8002"
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8002/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  worker:
+    <<: *backend
+    command: ["/app/worker"]
+    environment:
+      <<: *backend-env
+      INSTANCE_ID: worker
+      WORKER_METRICS_ADDR: ":9101"
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:9101/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${FRONTEND_DIST:-./nginx/placeholder}:/usr/share/nginx/html:ro   # M4: FRONTEND_DIST=../frontend/dist
+    depends_on:
+      api-1:
+        condition: service_healthy
+      api-2:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/lb-healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  # On demand: make demo-reset (wipe, migrate, seed) or make seed.
+  seed:
+    <<: *backend
+    command: ["/app/seed"]
+    environment:
+      <<: *backend-env
+      INSTANCE_ID: seed
+    restart: "no"
+    profiles: ["tools"]
+
+volumes:
+  pgdata:

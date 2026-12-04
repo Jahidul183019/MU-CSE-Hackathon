@@ -1,0 +1,47 @@
+# CHA-BAGAN OPS AI: platform configuration (owner M1).
+# Copy to config/platform.yaml to override locally (that file is gitignored).
+# Secrets are NOT set here. They come from the environment (.env): DATABASE_URL,
+# AUTH_TOKEN_SECRET, LLM_API_KEY. Unknown keys are rejected at startup.
+service_name: cha-bagan-ops-ai
+
+http:
+  addr: ":8001"                 # overridden per instance by HTTP_ADDR (api-1 :8001, api-2 :8002)
+  read_header_timeout: 5s
+  write_timeout: 35s
+  handler_timeout: 30s
+  shutdown_grace: 10s           # drain in-flight requests on SIGTERM
+  max_body_bytes: 2097152       # 2 MiB
+
+database:
+  max_conns_api: 10             # per API instance
+  max_conns_worker: 8           # per worker; Postgres max_connections=100 leaves headroom
+  statement_timeout: 5s
+  connect_timeout: 60s          # wait this long for Postgres at startup
+
+rate_limit:                     # per user, mutating requests only (nginx also limits per IP)
+  mutating_per_second: 5
+  burst: 10
+
+idempotency:
+  in_progress_wait: 3s          # a duplicate arriving mid-flight waits this long for the first
+  stale_after: 60s              # an abandoned reservation (crashed instance) is taken over
+  keep: 24h
+
+worker:
+  metrics_addr: ":9101"
+  batch_size: 10
+  lease: 30s                    # an outbox claim expires and is reclaimed after this
+  max_attempts: 8               # then the message is parked as dead, never dropped
+  poll_interval: 2s             # LISTEN/NOTIFY wakes workers sooner; this is the safety net
+  heartbeat_every: 5s
+  leader_lease: 15s             # scheduler failover time
+  outbox_keep: 1h
+
+auth:
+  token_ttl: 12h
+  users:                        # seeded demo accounts (statement Section 5)
+    - { id: sre-demo,      name: "Rahim (SRE on-call)",        role: sre }
+    - { id: platform-demo, name: "Farhana (Platform engineer)", role: platform_engineer }
+    - { id: owner-demo,    name: "Karim (Service owner)",       role: service_owner }
+    - { id: manager-demo,  name: "Nusrat (Eng manager)",        role: eng_manager }
+    - { id: auto-agent,    name: "Sardar (AI agent)",           role: agent }
