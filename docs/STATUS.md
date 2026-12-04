@@ -4,6 +4,7 @@ _Owner: M4. Update at every phase boundary and after every checkpoint._
 | Time (BST) | Phase | Done | Next | Blockers | Judge feedback |
 |---|---|---|---|---|---|
 | 4 Dec ~13:00 | Planning | Problem analysis, master plan (`prompts/FINAL_PLAN.md`), SRS, architecture, team plan, security, test plan, checkpoint playbook, plan PDF | `repo-setup` → contracts freeze (H2–H3) → R1 slice | Configure Anthropic Claude Haiku credentials and model | — |
+| 4 Dec 15:22 | Pre-CP1 | Plan merged to `main` (PR #1, 15:00). QA: organizer checks pass on committed fixtures and on a seed-7 rebuild (`tests/qa/run-organizer-checks.sh`, report in `docs/qa/CP1-fixture-checks.md`); A–H target numbers published for R1. CP1 slides in progress | Backend, AI and frontend push first code before 16:00; use the playbook fallback (§22.1) for the CP1 demo if nothing runs through nginx | No app code pushed yet on `backend`, `ai-and-ml-integration` or `frontend-&-deploy`; Meta LLM base URL + model still unconfirmed; form submission to be confirmed by the Team Leader | — |
 | 4 Dec 22:40 | Phase 2 (CP2) backend | Incident chain moved into the hexagonal core (`core/workflow`, `attribution`, `blast`, `safety`, `remediation`, `verify`, `twin`, `learn`, `evidence`); fixture anti-corruption layer; `simcluster`/`gitpr` remediation adapter; `fault` + `swap` reasoning adapters; every former 501 endpoint implemented; RLS migration; Supabase-ready compose. `go test ./...` green; `scripts/acceptance_cp2.py` 51/51 (`docs/ACCEPTANCE_CP2.md`); smoke 28/28; failover drill: api-1 stopped, reads and inject served by api-2 | Point the stack at Supabase (`SUPABASE_DB_URL`, session pooler 5432) once the project password is available; UI: evidence chips -> `GET /evidence/{id}`, plan page -> `GET /incidents/{id}/plan` | Supabase MCP OAuth not completed; no DB password in `.env` | — |
 | 5 Dec ~03:00 | Part II backend (R8-R13) | Evaluator `core/advanced` on 72 h OTLP counters: 4 tiers on real windows (page vs ticket, fast burn), counter resets, scrape gap as no-data, latency SLI, per-merchant SLI, low-traffic guard, occurrences vs timeslices; response_flags x reporter mechanism; mechanism-first ranking across git/gitops/k8s_audit/feature_flag with ruled-out reasons and authorship; metastable HOLD; alert-storm grouping. OTLP anti-corruption adapter `otlpfixture`. R11 Git revert Saga (`core/saga` + simulated `gitpr` host, compensations). R13 own SLO + worker dead-man's switch. Endpoints `/advanced/scenarios[/{id}[/inject\|/revert-pr]]`, `/slo/{service}/export`, `/platform/slo`. Full `go test ./...` green incl. arch test; test guide + requirement matrix in `backend/test/README.md` | Frontend Part II view; R7 OTel Collector not built (stated) | — | — |
 
@@ -26,3 +27,21 @@ _Owner: M4. Update at every phase boundary and after every checkpoint._
 | Q / R | R16 | `POST /ai/guardrail-checks` | Q: injection flagged, pool_overflow still found; R: each faulty output rejected by a named guard, budget stops the loop |
 | Learn | R14 | `GET /incidents/{id}/review`, `GET /calibration` | Review from the event stream; calibration precision 1.0, abstention 1.0, evidence validity 1.0 over 8 scenarios |
 | Failover | R17 | `docker compose stop api-1` | Every response stamped `X-Instance: api-2`; writes still succeed |
+
+## Checkpoint 1 readiness (16:00), snapshot 15:22
+
+Minimum bar from `docs/CHECKPOINT_PLAYBOOK.md` §22.1 (target 15:15):
+
+| Item | Owner | State at 15:22 |
+|---|---|---|
+| Team Submission Form sent | Team Leader | Not confirmed |
+| Plan PDF + docs on `main` | all | Done (PR #1) |
+| Commits from every member on GitHub | all | 3 of 4 members so far (Jahidul, Muhtasim, Swarlok) |
+| `docker compose up`: nginx + api-1/api-2 + worker + Postgres | Backend | Nothing pushed yet |
+| R1 correct on A–D | Anomaly detection | Nothing pushed yet; targets in `docs/qa/CP1-fixture-checks.md` |
+| Meta LLM call reading a proxy log | AI & Security | Nothing pushed yet |
+| Overview page | Frontend | Nothing pushed yet |
+| CP1 slides + talk track | Presentation | In progress |
+| Organizer fixture checks | QA | Done: all pass, incl. seed-7 rebuild |
+
+"Nothing pushed yet" means nothing on GitHub; teammates may have local work. If the R1 engine or the UI is not running by 15:45, show the fallback: plan PDF and docs, the R1 engine from the CLI, UI screenshots.
