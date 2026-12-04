@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import { Link, matchPath, NavLink, Outlet, useLocation } from 'react-router'
-import { Activity, ChevronDown, ClipboardList, Cpu, FlaskConical, HeartPulse, LayoutGrid, Menu, Microscope, Moon, OctagonX, SlidersHorizontal, Sun } from 'lucide-react'
+import { Activity, ChevronDown, ClipboardList, Cpu, DatabaseZap, FlaskConical, HeartPulse, LayoutGrid, Menu, Microscope, Moon, OctagonX, SlidersHorizontal, Sun } from 'lucide-react'
 import { backendRoles } from '@/api/backend'
 import type { AutonomyLevel, Role } from '@/api/types'
 import { getLastInstance } from '@/api/client'
@@ -22,6 +22,7 @@ const NAV = [
   { to: '/incidents', label: 'Incidents', icon: Activity },
   { to: '/lab', label: 'Scenario Lab', icon: FlaskConical },
   { to: '/advanced', label: 'Advanced analysis', icon: Microscope },
+  { to: '/live', label: 'Live data', icon: DatabaseZap },
   { to: '/concurrency', label: 'Concurrency lab', icon: Cpu },
   { to: '/slo', label: 'SLO and policy', icon: SlidersHorizontal },
   { to: '/audit', label: 'Audit log', icon: ClipboardList },

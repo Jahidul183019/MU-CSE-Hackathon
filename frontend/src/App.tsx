@@ -20,6 +20,7 @@ const SloPage = lazy(() => import('@/pages/slo').then((m) => ({ default: m.SloPa
 const AdvancedListPage = lazy(() => import('@/pages/advanced').then((m) => ({ default: m.AdvancedListPage })))
 const AdvancedDetailPage = lazy(() => import('@/pages/advanced').then((m) => ({ default: m.AdvancedDetailPage })))
 const PlatformPage = lazy(() => import('@/pages/platform').then((m) => ({ default: m.PlatformPage })))
+const LiveDataPage = lazy(() => import('@/pages/live-data').then((m) => ({ default: m.LiveDataPage })))
 const ConcurrencyLabPage = lazy(() => import('@/pages/concurrency-lab').then((m) => ({ default: m.ConcurrencyLabPage })))
 
 const queryClient = new QueryClient({
@@ -68,6 +69,7 @@ export default function App() {
                 <Route path="slo" element={<SloPage />} />
                 <Route path="platform" element={<PlatformPage />} />
                 <Route path="concurrency" element={<ConcurrencyLabPage />} />
+                <Route path="live" element={<LiveDataPage />} />
                 <Route path="audit" element={<AuditPage />} />
                 <Route path="*" element={<NotFound />} />
               </Route>
