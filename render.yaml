@@ -1,23 +1,51 @@
-# Render Blueprint for the CHA-BAGAN OPS AI backend (Go API + worker + Postgres).
-# Render → New → Blueprint → pick this repo. Secrets marked `sync: false` are typed into the
-# Render dashboard during setup and are never stored in git.
+# Render Blueprint for the CHA-BAGAN OPS AI backend, FREE plan.
+# Render → New → Blueprint → pick this repo and branch. Secrets marked `sync: false` are
+# typed into the Render dashboard during setup and are never stored in git.
 #
-# Region: Singapore, the closest to Bangladesh. The Meta model was visible from Bangladesh
-# but not from the Railway deployment, so a nearer region is the first thing to try.
+# Free plan limits and how this file handles them:
+#   - no background workers  → the worker runs inside the API container (dockerCommand)
+#   - no shell for seeding    → `seed` runs at every start; it seeds only an empty database
+#   - one instance only       → R17's two instances are shown on Railway, not here
+#   - sleeps after 15 min idle → the first request takes ~50 s; open the URL before a demo
+#   - free Postgres expires after 30 days
 #
-# Cost: the API runs 2 instances (R17) and there is a background worker, which need a paid
-# plan (starter). For a free trial, set the api plan to free with numInstances 1 and delete
-# the worker; then the Platform card shows the worker as down.
+# Region: Singapore, the closest to Bangladesh, where the Meta model was visible.
 
-envVarGroups:
-  - name: chabagan-shared
+databases:
+  - name: chabagan-db
+    databaseName: chabagan
+    user: chabagan
+    plan: free
+    region: singapore
+
+services:
+  - type: web
+    name: chabagan-api
+    runtime: docker
+    region: singapore
+    plan: free
+    dockerfilePath: ./deploy/railway/Dockerfile
+    dockerContext: .
+    # seed (no-op when data exists), then the worker in the background, then the API as PID 1
+    dockerCommand: /bin/sh -c "/app/seed; /app/worker & exec /app/api"
+    healthCheckPath: /healthz
     envVars:
+      - key: PORT
+        value: "8080"
+      - key: HTTP_ADDR
+        value: ":8080"
+      - key: WORKER_METRICS_ADDR
+        value: ":9101"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: chabagan-db
+          property: connectionString
       - key: AUTH_TOKEN_SECRET
-        generateValue: true          # random, at least 16 characters; shared by every service
+        generateValue: true
       - key: LOG_LEVEL
         value: info
       - key: APP_VERSION
-        value: render
+        value: render-free
       - key: CONFIG_FILE
         value: /app/config/platform.example.yaml
       - key: FIXTURES_DIR
@@ -33,52 +61,6 @@ envVarGroups:
       - key: LLM_BUDGET_S
         value: "20"
       - key: DEMO_MODE
-        value: "false"               # "true" = recorded real AI answers, then rules (no network)
+        value: "false"
       - key: LLM_API_KEY
         sync: false                  # paste the Meta key in the dashboard; never commit it
-
-databases:
-  - name: chabagan-db
-    databaseName: chabagan
-    user: chabagan
-    plan: basic-256mb
-    region: singapore
-
-services:
-  - type: web
-    name: chabagan-api
-    runtime: docker
-    region: singapore
-    plan: starter
-    numInstances: 2                  # R17: two API instances behind Render's load balancer
-    dockerfilePath: ./deploy/railway/Dockerfile
-    dockerContext: .
-    healthCheckPath: /healthz
-    envVars:
-      - fromGroup: chabagan-shared
-      - key: APP_BIN
-        value: api
-      - key: PORT
-        value: "8080"
-      - key: HTTP_ADDR
-        value: ":8080"
-      - key: DATABASE_URL
-        fromDatabase:
-          name: chabagan-db
-          property: connectionString
-
-  - type: worker
-    name: chabagan-worker
-    runtime: docker
-    region: singapore
-    plan: starter
-    dockerfilePath: ./deploy/railway/Dockerfile
-    dockerContext: .
-    envVars:
-      - fromGroup: chabagan-shared
-      - key: APP_BIN
-        value: worker
-      - key: DATABASE_URL
-        fromDatabase:
-          name: chabagan-db
-          property: connectionString
