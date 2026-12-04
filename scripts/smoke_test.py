@@ -68,7 +68,8 @@ def main() -> int:
     for _ in range(12):
         _, h, _ = call(base, "GET", "/api/healthz")
         seen.add(h.get("X-Instance"))
-    check("nginx spreads requests over both instances", {"api-1", "api-2"} <= seen, ", ".join(sorted(filter(None, seen))))
+    # Compose names the instances api-1/api-2; Railway names replicas rep-...; any two distinct ones count.
+    check("load balancer spreads requests over two instances", len(set(filter(None, seen))) >= 2, ", ".join(sorted(filter(None, seen))))
 
     print("\nAuth")
     tokens = {}
