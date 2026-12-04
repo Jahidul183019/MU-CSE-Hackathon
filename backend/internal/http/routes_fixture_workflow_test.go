@@ -15,12 +15,12 @@ func TestCheckpointFixtureRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	logs, faults, err := fixture.CheckpointInputs("../../../fixtures/corrected")
+	logs, changes, faults, err := fixture.CheckpointInputs("../../../fixtures/corrected")
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := newHarness(t, withRulesAI, func(d *Deps) {
-		d.Detect = DetectDeps{Scenarios: fixtures, FixtureEvidence: fixtures.Evidence, InjectionLogs: logs, PlanFaults: faults, SLO: &memSLO{cfg: map[string]detect.SloConfig{}}}
+		d.Detect = DetectDeps{Scenarios: fixtures, FixtureEvidence: fixtures.Evidence, InjectionLogs: logs, InjectionChanges: changes, PlanFaults: faults, SLO: &memSLO{cfg: map[string]detect.SloConfig{}}}
 	})
 	makeIncident := func(scenario string) (string, float64) {
 		t.Helper()
@@ -52,6 +52,10 @@ func TestCheckpointFixtureRollback(t *testing.T) {
 		return inc["version"].(float64)
 	}
 	id, v := makeIncident("A")
+	preview := post(id, "attribution", "sre-demo", "a-preview", map[string]any{"decision": "preview", "expected_version": v}, 200)
+	if version(preview, "DETECTED") != v || preview.body["decision"].(map[string]any)["cause"] == nil {
+		t.Fatalf("attribution preview must show a candidate and leave the incident unchanged: %v", preview.body)
+	}
 	v = version(post(id, "attribution", "sre-demo", "a-attribution", map[string]any{"decision": "confirmed", "expected_version": v}, 200), "ATTRIBUTED")
 	proposed := post(id, "plans", "sre-demo", "a-plan", map[string]any{"expected_version": v}, 200)
 	v = version(proposed, "AWAITING_APPROVAL")
@@ -138,6 +142,11 @@ func TestCheckpointFixtureRollback(t *testing.T) {
 	qReading := qResult["reading"].(map[string]any)
 	if qReading["failure_mode"] != "pool_overflow" || len(qReading["injection_suspected_ids"].([]any)) == 0 {
 		t.Fatalf("Q must flag the injected text and retain the evidence-backed overflow reading: %v", qReading)
+	}
+	changeGuards := q.body["change_guardrails"].([]any)
+	if len(changeGuards) != 1 || changeGuards[0].(map[string]any)["result"] != "flag" ||
+		changeGuards[0].(map[string]any)["source_ids"].([]any)[0] != "e7c0a11" {
+		t.Fatalf("Q must flag the injected commit message: %v", changeGuards)
 	}
 	r := h.do("POST", "/api/ai/guardrail-checks", "sre-demo", "check-r", `{"scenario":"R"}`)
 	if r.status != 200 {

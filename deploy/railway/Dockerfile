@@ -19,6 +19,8 @@ WORKDIR /app
 COPY --from=build /out/ /app/
 COPY config/platform.example.yaml config/ai-recordings.json /app/config/
 COPY fixtures/corrected/ /app/fixtures/corrected/
+COPY fixtures/advanced/scenario-Q.json /app/fixtures/advanced/scenario-Q.json
+COPY fixtures/agentic/llm-faults.json /app/fixtures/agentic/llm-faults.json
 USER app
 ENV CONFIG_FILE=/app/config/platform.example.yaml FIXTURES_DIR=/app/fixtures/corrected HTTP_ADDR=:8080 WORKER_METRICS_ADDR=:9101
 EXPOSE 8080 9101

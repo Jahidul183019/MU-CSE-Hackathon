@@ -28,7 +28,7 @@ For a separate Vercel frontend and Render backend, set Vercel's `VITE_API_MODE=l
 Set Render's `CORS_ALLOWED_ORIGINS` to the exact Vercel origin (comma separated for more than one);
 the backend sends CORS headers only to those origins. Without `VITE_API_BASE_URL`, the build calls
 `/api` on its own origin, and a Vercel rewrite can forward it to the API instead.
-Live mode supports platform readiness, incident listing and detail, per-incident history, verification, and closure. Scenario Lab replays baseline fixtures through the Go detector and displays a result even when no incident is created. The SLO editor saves the versioned policy and shows the server-recomputed result. On a fixture incident, the proxy log reader displays the model, recorded-answer, or rules provenance and links the result to the source log IDs. Writes use the selected backend demo account, bearer authentication, and idempotency keys. Configuration-change attribution, approvals, remediation execution, and agent controls remain fixture-preview workflows.
+Live mode connects Scenario Lab and the incident console to the Go API. Operators can preview attribution, open raw evidence, inspect the recovery ladder, approve and replay a simulated rollback, run server-side recovery verification, and close the incident. Scenario Lab also runs Q and R. Writes use the selected backend demo account, bearer authentication, and idempotency keys.
 
 ## Checks
 
@@ -36,7 +36,7 @@ Live mode supports platform readiness, incident listing and detail, per-incident
 npm run build        # type-check and production build
 npm run lint         # oxlint
 npm run e2e          # Playwright: cases A-H, RBAC 403, kill switch, SLO recompute, 404
-E2E_BASE_URL=http://localhost:8080 npm run e2e   # the same suite against the running stack
+E2E_BASE_URL=http://localhost:8080 npm run e2e -- demo2-live.spec.ts   # Scenario A against a local backend
 npm run preview-data # rebuild src/api/preview/fixtures.generated.json from fixtures/corrected
 ```
 
