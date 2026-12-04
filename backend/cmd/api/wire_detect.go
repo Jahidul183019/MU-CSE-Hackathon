@@ -28,6 +28,7 @@ func wireDetect(_ context.Context, app *bootstrap.App) httpapi.DetectDeps {
 		return deps
 	}
 	deps.Scenarios = set
+	deps.FixtureLogs = set.Logs
 	app.Log.Info("detection fixtures loaded", "dir", dir, "scenarios", len(set.Scenarios), "seed", set.Seed,
 		"ms", time.Since(start).Milliseconds())
 	return deps

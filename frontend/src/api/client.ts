@@ -7,7 +7,7 @@
 // Every mutating call carries an Idempotency-Key, so nginx may retry it on another
 // instance and a double click never applies a side effect twice.
 import { ApiError } from './errors'
-import { backendRoles, historyEvent, incidentSummary, type BackendHistory, type BackendIncident, type BackendIncidentView, type BackendUser, type ClosureInput, type VerificationInput } from './backend'
+import { backendRoles, historyEvent, incidentSummary, type BackendHistory, type BackendIncident, type BackendIncidentView, type BackendLogReading, type BackendObservation, type BackendUser, type ClosureInput, type VerificationInput } from './backend'
 // The preview engine and its fixtures load only when preview mode is used.
 const engine = () => import('./preview/engine').then((m) => m.previewApi)
 import type {
@@ -17,6 +17,7 @@ import type {
   Incident,
   IncidentSummary,
   Indicator,
+  LogLine,
   PlatformStatus,
   Role,
   ScenarioInfo,
@@ -30,21 +31,30 @@ export interface Actor {
   role: Role
 }
 
+export interface ScenarioReplay {
+  scenario: string
+  indicator: Indicator
+  reason: string
+  incident: IncidentSummary | null
+}
+
 export interface PlatformApi {
   mode: ApiMode
   backend?: {
     users(): Promise<BackendUser[]>
+    observation(scenario: string): Promise<BackendObservation>
+    readLogs(incident: string, logs: LogLine[], actor: Actor): Promise<BackendLogReading>
     incident(id: string): Promise<BackendIncidentView>
     verification(id: string, input: VerificationInput, actor: Actor): Promise<void>
     closure(id: string, input: ClosureInput, actor: Actor): Promise<void>
   }
   status(): Promise<PlatformStatus>
   scenarios(): Promise<ScenarioInfo[]>
-  injectScenario(id: string, actor: Actor): Promise<Incident>
+  injectScenario(id: string, actor: Actor): Promise<ScenarioReplay>
   incidents(): Promise<IncidentSummary[]>
   incident(id: string): Promise<Incident>
   slo(): Promise<SloConfig>
-  updateSlo(patch: Partial<Pick<SloConfig, 'objective' | 'windowDays' | 'burnPolicy' | 'exclusions'>>, actor: Actor): Promise<SloConfig>
+  updateSlo(config: SloConfig, actor: Actor): Promise<SloConfig>
   decideAttribution(id: string, decision: 'confirmed' | 'rejected' | 'corrected', note: string, actor: Actor): Promise<Incident>
   approve(id: string, actionId: string, decision: 'approved' | 'rejected', note: string, actor: Actor): Promise<Incident>
   submitAction(id: string, actionId: string, actor: Actor, asAgent: boolean): Promise<ActionResult>
@@ -120,13 +130,13 @@ async function signIn(role: Role) {
   return login.token
 }
 
-async function mutateLive(path: string, body: VerificationInput | ClosureInput, actor: Actor) {
+async function mutateLive<T>(method: 'POST' | 'PUT', path: string, body: unknown, actor: Actor) {
   const key = newKey()
   try {
-    await request('POST', path, body, { token: await signIn(actor.role), idempotencyKey: key })
+    return await request<T>(method, path, body, { token: await signIn(actor.role), idempotencyKey: key })
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 401 || !tokens.delete(actor.role)) throw error
-    await request('POST', path, body, { token: await signIn(actor.role), idempotencyKey: key })
+    return await request<T>(method, path, body, { token: await signIn(actor.role), idempotencyKey: key })
   }
 }
 
@@ -138,9 +148,11 @@ const liveApi: PlatformApi = {
   mode: 'live',
   backend: {
     users: liveUsers,
+    observation: (scenario) => request('GET', `/observations?scenario=${encodeURIComponent(scenario)}`),
+    readLogs: (incident, logs, actor) => mutateLive('POST', '/ai/log-reading', { incident_id: incident, logs }, actor),
     incident: (id) => request('GET', `/incidents/${encodeURIComponent(id)}`),
-    verification: (id, input, actor) => mutateLive(`/incidents/${encodeURIComponent(id)}/verification`, input, actor),
-    closure: (id, input, actor) => mutateLive(`/incidents/${encodeURIComponent(id)}/closure`, input, actor),
+    verification: (id, input, actor) => mutateLive('POST', `/incidents/${encodeURIComponent(id)}/verification`, input, actor),
+    closure: (id, input, actor) => mutateLive('POST', `/incidents/${encodeURIComponent(id)}/closure`, input, actor),
   },
   status: async () => {
     const [ready, ai] = await Promise.all([
@@ -171,11 +183,23 @@ const liveApi: PlatformApi = {
     const history = await request<{ items: BackendHistory[] | null }>('GET', `/incidents/${encodeURIComponent(id)}/history`)
     return (history.items ?? []).map(historyEvent)
   },
-  scenarios: unavailable,
-  injectScenario: unavailable,
+  scenarios: async () => {
+    const data = await request<{ items: { id: string; title: string; reading: string; corrections?: string[] | null; rowCount: number }[] | null }>('GET', '/scenarios')
+    return (data.items ?? []).map((row) => ({
+      id: row.id, title: row.title, reading: row.reading, available: true,
+      summary: row.corrections?.join(' · ') || `${row.rowCount.toLocaleString()} request rows`,
+      requirements: ['R1'], decisions: [],
+    }))
+  },
+  injectScenario: async (id, actor) => {
+    const result = await mutateLive<{ scenario: string; indicator: Indicator; decision: { reason: string }; incident?: BackendIncident }>(
+      'POST', `/scenarios/${encodeURIComponent(id)}/inject`, {}, actor,
+    )
+    return { scenario: result.scenario, indicator: result.indicator, reason: result.decision.reason, incident: result.incident ? incidentSummary(result.incident) : null }
+  },
   incident: unavailable,
-  slo: unavailable,
-  updateSlo: unavailable,
+  slo: () => request('GET', '/slo/payments-api'),
+  updateSlo: (config, actor) => mutateLive('PUT', `/slo/${encodeURIComponent(config.service)}`, config, actor),
   decideAttribution: unavailable,
   approve: unavailable,
   submitAction: unavailable,
@@ -192,7 +216,10 @@ const previewAdapter: PlatformApi = {
   mode: 'preview',
   status: async () => (await engine()).status(),
   scenarios: async () => (await engine()).scenarios(),
-  injectScenario: async (id, actor) => (await engine()).injectScenario(id, actor.name),
+  injectScenario: async (id, actor) => {
+    const incident = await (await engine()).injectScenario(id, actor.name)
+    return { scenario: id, indicator: incident.indicator, reason: incident.summary, incident }
+  },
   incidents: async () => (await engine()).incidents(),
   incident: async (id) => (await engine()).incident(id),
   slo: async () => (await engine()).slo(),

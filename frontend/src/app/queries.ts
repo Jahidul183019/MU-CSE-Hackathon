@@ -14,7 +14,7 @@ export function useStatus() {
 
 export function useScenarios() {
   const { api } = useSession()
-  return useQuery({ queryKey: ['scenarios'], queryFn: () => api.scenarios(), enabled: api.mode === 'preview', staleTime: 60_000 })
+  return useQuery({ queryKey: ['scenarios'], queryFn: () => api.scenarios(), staleTime: 60_000 })
 }
 
 export function useIncidents() {
@@ -29,7 +29,17 @@ export function useIncident(id: string | undefined) {
 
 export function useSlo() {
   const { api } = useSession()
-  return useQuery({ queryKey: ['slo'], queryFn: () => api.slo(), enabled: api.mode === 'preview' })
+  return useQuery({ queryKey: ['slo'], queryFn: () => api.slo() })
+}
+
+export function useBackendObservation(scenario?: string, configVersion?: number) {
+  const { api } = useSession()
+  const backend = api.backend
+  return useQuery({
+    queryKey: ['backend-observation', scenario, configVersion],
+    queryFn: () => backend!.observation(scenario!),
+    enabled: !!backend && !!scenario,
+  })
 }
 
 export function useAudit(id?: string) {

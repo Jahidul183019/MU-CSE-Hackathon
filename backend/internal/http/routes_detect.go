@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"chabagan/internal/core/agent"
 	"chabagan/internal/core/detect"
 	"chabagan/internal/core/domain"
 	"chabagan/internal/core/ports"
@@ -28,10 +29,11 @@ type ScenarioSource interface {
 
 // DetectDeps holds M2's services (detection engine, SLO config, fixture ingest, twin).
 type DetectDeps struct {
-	Scenarios ScenarioSource
-	SLO       detect.ConfigStore
-	LoadErr   error // why the scenarios are unavailable, if they are
-	Now       func() time.Time
+	Scenarios   ScenarioSource
+	FixtureLogs func(string) []agent.LogRecord
+	SLO         detect.ConfigStore
+	LoadErr     error // why the scenarios are unavailable, if they are
+	Now         func() time.Time
 }
 
 // DefaultService is the edge-path service the SLO is defined on (statement §4).
@@ -127,6 +129,11 @@ func (s *server) getSLO(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) putSLO(w http.ResponseWriter, r *http.Request) {
+	actor := actorFrom(r.Context())
+	if err := domain.Authorize(actor, domain.PermConfigEdit); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if !s.detectReady(w, r) {
 		return
 	}
@@ -167,7 +174,6 @@ func (s *server) putSLO(w http.ResponseWriter, r *http.Request) {
 			Detail:  "reload and apply your edit again", Context: map[string]any{"current_version": current.Version}})
 		return
 	}
-	actor := actorFrom(r.Context())
 	cfg.UpdatedBy = actor.ID
 	saved, err := s.Detect.SLO.Put(r.Context(), cfg, expected)
 	if err != nil {
@@ -230,8 +236,12 @@ func (s *server) getObservations(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, domain.ErrNotFound("scenario", id))
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"indicator": detect.Compute(sc, cfg, s.now()),
-			"routes": detect.RouteCounts(sc, cfg), "config": cfg})
+		out := map[string]any{"indicator": detect.Compute(sc, cfg, s.now()),
+			"routes": detect.RouteCounts(sc, cfg), "config": cfg}
+		if s.Detect.FixtureLogs != nil {
+			out["fixture_logs"] = s.Detect.FixtureLogs(sc.ID)
+		}
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
 	var items []observationSummary
@@ -247,6 +257,11 @@ func (s *server) getObservations(w http.ResponseWriter, r *http.Request) {
 // injectScenario replays a scenario as an injected fault and runs detection on it.
 // Loading is not detecting: an incident is declared only when a burn tier fires.
 func (s *server) injectScenario(w http.ResponseWriter, r *http.Request) {
+	actor := actorFrom(r.Context())
+	if err := domain.Authorize(actor, domain.PermScenarioInject); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if !s.detectReady(w, r) {
 		return
 	}

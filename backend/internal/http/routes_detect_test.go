@@ -138,3 +138,14 @@ func TestR1ValidationNamesTheField(t *testing.T) {
 }
 
 func detectHarnessUnloaded(t *testing.T) *harness { return newHarness(t) }
+
+func TestR1AgentCannotEditPolicyOrInject(t *testing.T) {
+	h := detectHarness(t)
+	edit := h.do("PUT", "/api/slo/payments-api", "auto-agent", "agent-edit", "{}")
+	inject := h.do("POST", "/api/scenarios/BURN/inject", "auto-agent", "agent-inject", "{}")
+	for _, result := range []resp{edit, inject} {
+		if result.status != http.StatusForbidden || result.body["error"] != "FORBIDDEN" {
+			t.Fatalf("agent mutation must be forbidden: %d %v", result.status, result.body)
+		}
+	}
+}
