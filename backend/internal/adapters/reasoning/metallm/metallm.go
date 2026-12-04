@@ -27,7 +27,9 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -91,6 +93,9 @@ type Client struct {
 	failures  int
 	openUntil time.Time
 	stats     Stats
+	// modelListed is what the warm-up saw: nil before it ran, false when this key's
+	// model list (from this server's address) does not include the configured model.
+	modelListed *bool
 }
 
 type taskSpec struct {
@@ -162,18 +167,49 @@ func (c *Client) Warm(ctx context.Context) error {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+	var remote string
+	req = withRemote(req, &remote)
 	start := time.Now()
 	res, err := c.http.Do(req) //nolint:gosec // G704: fixed, validated base URL (see above)
 	if err != nil {
 		return fmt.Errorf("metallm warm-up: %w", errors.Unwrap(err))
 	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 1<<20))
+	raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	_ = res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("metallm warm-up: HTTP %d (check LLM_API_KEY)", res.StatusCode)
 	}
-	c.log.Info("llm connection warmed", "adapter", "metallm", "model", c.cfg.Model, "ms", time.Since(start).Milliseconds())
+	// The model list says whether this key can use the configured model from here.
+	var list struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(raw, &list)
+	listed := false
+	for _, m := range list.Data {
+		listed = listed || m.ID == c.cfg.Model
+	}
+	c.log.Info("llm connection warmed", "adapter", "metallm", "model", c.cfg.Model, "ms", time.Since(start).Milliseconds(),
+		"model_listed", listed, "models", len(list.Data), "remote", remote)
+	c.mu.Lock()
+	c.modelListed = &listed
+	c.mu.Unlock()
+	if !listed {
+		c.log.Warn("configured model is not in this key's model list from this address; recorded answers and rules will serve",
+			"adapter", "metallm", "model", c.cfg.Model, "models", len(list.Data))
+	}
 	return nil
+}
+
+// withRemote records the address the request is sent to (which Meta front end answered).
+func withRemote(req *http.Request, remote *string) *http.Request {
+	trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
+		if info.Conn != nil {
+			*remote = info.Conn.RemoteAddr().String()
+		}
+	}}
+	return req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
 }
 
 // Reason implements ports.Reasoning.
@@ -200,6 +236,9 @@ func (c *Client) Reason(ctx context.Context, req domain.ReasoningRequest) (domai
 	var lastErr error
 	for attempt := 0; attempt <= c.cfg.MaxRetries; attempt++ {
 		if attempt > 0 {
+			if reasonOf(lastErr) == "model_not_found" {
+				c.http.CloseIdleConnections() // the retry opens a new connection
+			}
 			if !sleep(ctx, backoff(attempt, lastErr)) {
 				break
 			}
@@ -221,7 +260,7 @@ func (c *Client) Reason(ctx context.Context, req domain.ReasoningRequest) (domai
 	res.Latency = time.Since(start)
 	c.failed(lastErr)
 	c.log.Warn("llm call failed", "adapter", "metallm", "model", c.cfg.Model, "task", req.Task,
-		"ms", res.Latency.Milliseconds(), "reason", reasonOf(lastErr))
+		"ms", res.Latency.Milliseconds(), "reason", reasonOf(lastErr), "upstream_detail", detailOf(lastErr), "remote", ctxString(lastErr, "remote"))
 	return res, lastErr
 }
 
@@ -282,6 +321,8 @@ func (c *Client) post(ctx context.Context, body []byte) (json.RawMessage, int, e
 	}
 	req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
 	req.Header.Set("Content-Type", "application/json")
+	var remote string
+	req = withRemote(req, &remote)
 	res, err := c.http.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -294,17 +335,10 @@ func (c *Client) post(ctx context.Context, body []byte) (json.RawMessage, int, e
 	if err != nil {
 		return nil, 0, unavailable("network", "the model response was cut off", res.StatusCode)
 	}
-	switch {
-	case res.StatusCode == http.StatusTooManyRequests:
-		e := unavailable("rate_limited", "the model API is rate limiting us", res.StatusCode)
-		e.Context["retry_after"] = res.Header.Get("Retry-After")
+	if res.StatusCode != http.StatusOK {
+		e := classifyStatus(res, raw)
+		e.Context["remote"] = remote
 		return nil, 0, e
-	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
-		return nil, 0, unavailable("auth", "the model API refused the key (check LLM_API_KEY)", res.StatusCode)
-	case res.StatusCode >= 500:
-		return nil, 0, unavailable("upstream_5xx", "the model API failed", res.StatusCode)
-	case res.StatusCode != http.StatusOK:
-		return nil, 0, unavailable("http_"+strconv.Itoa(res.StatusCode), "the model API rejected the request", res.StatusCode)
 	}
 	var cr chatResponse
 	if err := json.Unmarshal(raw, &cr); err != nil || len(cr.Choices) == 0 {
@@ -320,6 +354,56 @@ func (c *Client) post(ctx context.Context, body []byte) (json.RawMessage, int, e
 	}
 	// Returned raw: the output guardrail, not this adapter, decides whether it is valid.
 	return json.RawMessage(content), cr.Usage.TotalTokens, nil
+}
+
+// classifyStatus turns a non-200 answer into a typed error. It keeps a short, redacted
+// piece of the body (the provider's own error message) so an operator can see why.
+func classifyStatus(res *http.Response, raw []byte) *domain.Error {
+	var e *domain.Error
+	switch {
+	case res.StatusCode == http.StatusTooManyRequests:
+		e = unavailable("rate_limited", "the model API is rate limiting us", res.StatusCode)
+		e.Context["retry_after"] = res.Header.Get("Retry-After")
+	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
+		e = unavailable("auth", "the model API refused the key (check LLM_API_KEY)", res.StatusCode)
+	case res.StatusCode >= 500:
+		e = unavailable("upstream_5xx", "the model API failed", res.StatusCode)
+	case res.StatusCode == http.StatusNotFound && bytes.Contains(raw, []byte("model_not_found")):
+		// Seen on Railway: one pooled connection kept answering model_not_found while the
+		// same key and model worked on a fresh connection. Retried once on a new connection.
+		e = unavailable("model_not_found", "the model API did not find the model on this connection", res.StatusCode)
+	default:
+		e = unavailable("http_"+strconv.Itoa(res.StatusCode), "the model API rejected the request", res.StatusCode)
+	}
+	if d := upstreamDetail(raw); d != "" {
+		e.Context["upstream_detail"] = d
+	}
+	return e
+}
+
+var keyShaped = regexp.MustCompile(`LLM_[A-Za-z0-9_\-]{8,}`)
+
+// upstreamDetail is the first 240 characters of an error body, single-line, with
+// anything shaped like an API key removed.
+func upstreamDetail(raw []byte) string {
+	s := strings.Join(strings.Fields(string(raw)), " ")
+	s = keyShaped.ReplaceAllString(s, "[redacted]")
+	if len(s) > 240 {
+		s = s[:240] + "..."
+	}
+	return s
+}
+
+func detailOf(err error) string { return ctxString(err, "upstream_detail") }
+
+func ctxString(err error, key string) string {
+	var de *domain.Error
+	if errors.As(err, &de) {
+		if d, ok := de.Context[key].(string); ok {
+			return d
+		}
+	}
+	return ""
 }
 
 // ---- errors, retries, breaker, cache ----
@@ -347,7 +431,7 @@ func reasonOf(err error) string {
 
 func retryable(err error) bool {
 	switch reasonOf(err) {
-	case "rate_limited", "upstream_5xx", "network":
+	case "rate_limited", "upstream_5xx", "network", "model_not_found":
 		return true
 	}
 	return false // timeouts are not retried: the budget is better spent on the fallback
@@ -460,6 +544,6 @@ func (c *Client) Status() map[string]any {
 	return map[string]any{
 		"adapter": "metallm", "model": c.cfg.Model, "endpoint_host": host, "reasoning_effort": c.cfg.ReasoningEffort,
 		"prompt_version": PromptVersion, "timeout_ms": c.cfg.Timeout.Milliseconds(), "breaker": breaker,
-		"cache_entries": len(c.cache), "stats": c.stats,
+		"cache_entries": len(c.cache), "stats": c.stats, "model_listed": c.modelListed,
 	}
 }

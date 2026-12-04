@@ -11,6 +11,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -90,6 +91,9 @@ func wireAgent(ctx context.Context, app *bootstrap.App) httpapi.AgentDeps {
 				st := client.Status()
 				if st["breaker"] == "open" {
 					return st, errors.New("llm circuit breaker is open; rules fallback in use")
+				}
+				if l, ok := st["model_listed"].(*bool); ok && l != nil && !*l {
+					return st, errors.New("the model API does not offer " + fmt.Sprint(st["model"]) + " to this key from this server; recorded answers and rules serve")
 				}
 				return st, nil
 			},

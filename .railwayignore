@@ -1,0 +1,13 @@
+# Upload only what the Railway image needs (deploy/railway/Dockerfile). .gitignore also applies.
+/*
+!/backend
+!/config
+!/deploy
+!/fixtures
+/fixtures/*
+!/fixtures/corrected
+.env
+.env.*
+backend/certs/*.crt
+backend/certs/*.pem
+config/platform.yaml

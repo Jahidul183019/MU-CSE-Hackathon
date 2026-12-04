@@ -39,14 +39,14 @@ def call(base, method, path, token=None, body=None, key=None, headers=None):
     try:
         with urllib.request.urlopen(req, data=data, timeout=15) as res:
             raw = res.read()
-            return res.status, dict(res.headers), (json.loads(raw) if raw else {})
+            return res.status, res.headers, (json.loads(raw) if raw else {})  # case-insensitive (HTTP/2 edges lowercase names)
     except urllib.error.HTTPError as e:
         raw = e.read()
         try:
             parsed = json.loads(raw) if raw else {}
         except json.JSONDecodeError:
             parsed = {"raw": raw.decode(errors="replace")}
-        return e.code, dict(e.headers), parsed
+        return e.code, e.headers, parsed
 
 
 def check(name, ok, detail=""):
@@ -68,7 +68,8 @@ def main() -> int:
     for _ in range(12):
         _, h, _ = call(base, "GET", "/api/healthz")
         seen.add(h.get("X-Instance"))
-    check("nginx spreads requests over both instances", {"api-1", "api-2"} <= seen, ", ".join(sorted(filter(None, seen))))
+    # Compose names the instances api-1/api-2; Railway names replicas rep-...; any two distinct ones count.
+    check("load balancer spreads requests over two instances", len(set(filter(None, seen))) >= 2, ", ".join(sorted(filter(None, seen))))
 
     print("\nAuth")
     tokens = {}
@@ -167,6 +168,31 @@ def main() -> int:
           f"decided_by={body.get('decided_by')} adapter={body.get('adapter')} {body.get('timing', {}).get('total_ms')}ms")
     check("prompt injection in a log line is flagged, not obeyed",
           any(g.get("result") == "flag" and "LOG-X9" in (g.get("source_ids") or []) for g in body.get("guardrails", [])))
+
+    print("\nR1: user-visible SLI, exclusions, burn ladder (organiser targets)")
+    st, _, obs = call(base, "GET", "/api/observations")
+    got = {i["scenario"]: i for i in obs.get("items", [])}
+    for sid, errs, vis, burn, pages in (("A", 4260, 30000, 142, True), ("B", 18, 25758, 0.7, False),
+                                        ("C", 105, 21000, 5, True), ("D", 1200, 30000, 40, True)):
+        i = got.get(sid, {})
+        check(f"{sid}: {errs}/{vis} user-visible, {burn}x burn", st == 200 and i.get("visibleErrors") == errs
+              and i.get("visible") == vis and abs(i.get("singleWindowBurn", 0) - burn) < 0.05 and i.get("pages") == pages,
+              f"{i.get('visibleErrors')}/{i.get('visible')} {i.get('singleWindowBurn', 0):.1f}x pages={i.get('pages')}")
+    st, _, cfg = call(base, "GET", "/api/slo")
+    if st == 200:
+        edit = dict(cfg, objective=0.99)
+        st2, _, saved = call(base, "PUT", "/api/slo/payments-api", tokens["platform-demo"], edit, key=str(uuid.uuid4()))
+        _, _, a = call(base, "GET", "/api/observations?scenario=A")
+        burn99 = a.get("indicator", {}).get("singleWindowBurn", 0)
+        check("SLO 99.9% -> 99% recomputes from stored data (A: 142x -> 14.2x)", st2 == 200 and abs(burn99 - 14.2) < 0.05,
+              f"PUT {st2} v{saved.get('version')} burn={burn99:.1f}x")
+        stale = call(base, "PUT", "/api/slo/payments-api", tokens["platform-demo"], edit, key=str(uuid.uuid4()))
+        check("a stale SLO edit is refused (409 CONCURRENT_UPDATE)", stale[0] == 409 and stale[2].get("error") == "CONCURRENT_UPDATE")
+        call(base, "PUT", "/api/slo/payments-api", tokens["platform-demo"], dict(saved, objective=cfg["objective"]), key=str(uuid.uuid4()))
+    else:
+        check("SLO config readable", False, f"GET /api/slo {st}")
+    st, _, inj = call(base, "POST", "/api/scenarios/B/inject", tokens["sre-demo"], {}, key=str(uuid.uuid4()))
+    check("injecting B (canary only) does not page", st == 200 and not inj.get("incident"), inj.get("decision", {}).get("reason", ""))
 
     failed = [r for r in RESULTS if not r[1]]
     print(f"\n{len(RESULTS) - len(failed)}/{len(RESULTS)} checks passed")

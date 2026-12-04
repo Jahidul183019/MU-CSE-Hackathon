@@ -8,7 +8,7 @@ export MSYS_NO_PATHCONV := 1   # stop Git Bash rewriting /app/... into C:/Progra
 
 COMPOSE  := docker compose $(if $(wildcard .env),--env-file .env,) -f deploy/docker-compose.yml
 GO_IMAGE := golang:1.26-alpine
-GO_RUN   := docker run --rm -v "$(CURDIR)/backend":/src -v chabagan-gomod:/go/pkg/mod -v chabagan-gocache:/root/.cache/go-build \
+GO_RUN   := docker run --rm -v "$(CURDIR)/backend":/src -v "$(CURDIR)/fixtures":/fixtures:ro -e FIXTURES_DIR=/fixtures/corrected -v chabagan-gomod:/go/pkg/mod -v chabagan-gocache:/root/.cache/go-build \
             -e GOFLAGS=-buildvcs=false -e SSL_CERT_DIR=/etc/ssl/certs:/src/certs -w /src
 
 .DEFAULT_GOAL := help

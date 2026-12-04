@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -228,5 +229,56 @@ func TestLiveMetaModelAPI(t *testing.T) {
 		if i > 0 && !out.Cached {
 			t.Fatal("repeat call should be served from the cache")
 		}
+	}
+}
+
+func TestErrorDetailIsKeptAndRedacted(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, `{"error":{"message":"model not found for key LLM_abcdefghijklmnop"}}`)
+	}))
+	defer srv.Close()
+	_, err := newClient(t, srv.URL, nil).Reason(context.Background(), agent.BuildLogRequest("", recsA))
+	d := detailOf(err)
+	if reasonOf(err) != "http_404" || !strings.Contains(d, "model not found") || strings.Contains(d, "abcdefghijklmnop") {
+		t.Fatalf("reason=%s detail=%q", reasonOf(err), d)
+	}
+}
+
+func TestModelNotFoundIsRetriedOnANewConnection(t *testing.T) {
+	var hits atomic.Int32
+	conns := map[string]bool{}
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		conns[r.RemoteAddr] = true
+		mu.Unlock()
+		if hits.Add(1) == 1 {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"error":{"code":"model_not_found","message":"The requested model was not found."}}`)
+			return
+		}
+		_, _ = io.WriteString(w, chatOK(answer))
+	}))
+	defer srv.Close()
+	res, err := newClient(t, srv.URL, nil).Reason(context.Background(), agent.BuildLogRequest("", recsA))
+	if err != nil || hits.Load() != 2 || len(res.Output) == 0 {
+		t.Fatalf("hits=%d err=%v", hits.Load(), err)
+	}
+	if len(conns) != 2 {
+		t.Fatalf("the retry should use a new connection, saw %d", len(conns))
+	}
+}
+
+func TestOtherNotFoundIsNotRetried(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+	_, err := newClient(t, srv.URL, nil).Reason(context.Background(), agent.BuildLogRequest("", recsA))
+	if reasonOf(err) != "http_404" || hits.Load() != 1 {
+		t.Fatalf("reason=%s hits=%d", reasonOf(err), hits.Load())
 	}
 }
