@@ -330,6 +330,7 @@ export interface HistoryEvent {
   actor: string
   source: DecisionSource
   note: string
+  data?: Record<string, unknown>
 }
 
 export interface IncidentSummary {

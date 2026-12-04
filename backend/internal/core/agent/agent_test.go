@@ -199,12 +199,12 @@ func analyzer(primary ports.Reasoning) *agent.Analyzer {
 }
 
 func TestAnalyzerUsesTheModelWhenItsAnswerPassesTheGuards(t *testing.T) {
-	m := &fake{name: "metallm", outputs: [][]byte{mustJSON(t, validOutput())}}
+	m := &fake{name: "claude", outputs: [][]byte{mustJSON(t, validOutput())}}
 	out, err := analyzer(m).ReadLogs(context.Background(), "", scenarioA)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.DecidedBy != "ai" || out.Adapter != "metallm" || out.Fallback != nil || out.NeedsReview || !out.CrossCheck.Agrees || out.Attempts != 1 {
+	if out.DecidedBy != "ai" || out.Adapter != "claude" || out.Fallback != nil || out.NeedsReview || !out.CrossCheck.Agrees || out.Attempts != 1 {
 		t.Fatalf("got %+v", out)
 	}
 	if out.InputDigest == "" || out.Records != 3 || out.TokensUsed != 100 {
@@ -215,7 +215,7 @@ func TestAnalyzerUsesTheModelWhenItsAnswerPassesTheGuards(t *testing.T) {
 func TestAnalyzerRepairsOnceWithTheRejectionReason(t *testing.T) {
 	bad := validOutput()
 	bad["evidence_ids"] = []string{"LOG-A9"}
-	m := &fake{name: "metallm", outputs: [][]byte{mustJSON(t, bad), mustJSON(t, validOutput())}}
+	m := &fake{name: "claude", outputs: [][]byte{mustJSON(t, bad), mustJSON(t, validOutput())}}
 	out, err := analyzer(m).ReadLogs(context.Background(), "", scenarioA)
 	if err != nil {
 		t.Fatal(err)
@@ -232,7 +232,7 @@ func TestAnalyzerRepairsOnceWithTheRejectionReason(t *testing.T) {
 }
 
 func TestAnalyzerFallsBackToRulesWhenTheModelIsDownOrWrong(t *testing.T) {
-	down := &fake{name: "metallm", err: &domain.Error{Code: domain.CodeAIUnavailable, Message: "down", Context: map[string]any{"reason": "timeout"}}}
+	down := &fake{name: "claude", err: &domain.Error{Code: domain.CodeAIUnavailable, Message: "down", Context: map[string]any{"reason": "timeout"}}}
 	out, err := analyzer(down).ReadLogs(context.Background(), "", scenarioA)
 	if err != nil {
 		t.Fatal(err)
@@ -241,7 +241,7 @@ func TestAnalyzerFallsBackToRulesWhenTheModelIsDownOrWrong(t *testing.T) {
 		t.Fatalf("down: %+v", out)
 	}
 
-	wrong := &fake{name: "metallm", outputs: [][]byte{[]byte(`not json`)}}
+	wrong := &fake{name: "claude", outputs: [][]byte{[]byte(`not json`)}}
 	out, err = analyzer(wrong).ReadLogs(context.Background(), "", scenarioA)
 	if err != nil {
 		t.Fatal(err)
@@ -254,7 +254,7 @@ func TestAnalyzerFallsBackToRulesWhenTheModelIsDownOrWrong(t *testing.T) {
 func TestAnalyzerSendsDisagreementToAHuman(t *testing.T) {
 	m := validOutput()
 	m["failure_mode"], m["call_outcome"] = "upstream_app_error", "app_error"
-	out, err := analyzer(&fake{name: "metallm", outputs: [][]byte{mustJSON(t, m)}}).ReadLogs(context.Background(), "", scenarioA)
+	out, err := analyzer(&fake{name: "claude", outputs: [][]byte{mustJSON(t, m)}}).ReadLogs(context.Background(), "", scenarioA)
 	if err != nil {
 		t.Fatal(err)
 	}

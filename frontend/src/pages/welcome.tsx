@@ -2,7 +2,7 @@ import { useRef } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { motion, type Variants } from 'motion/react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import type { Incident, Role } from '@/api/types'
+import type { Role } from '@/api/types'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PHOTOS, PhotoCredit, type PhotoKey } from '@/components/ops/photo'
 import { Mark } from '@/app/layout'
@@ -39,9 +39,10 @@ export function WelcomePage() {
   const track = useRef<HTMLDivElement>(null)
   const runA = useOpsMutation(
     () => api.injectScenario('A', actor),
-    (inc: Incident) => {
-      navigate(`/incidents/${inc.id}`)
-      return `${inc.id} created from scenario A: ${inc.severity}`
+    ({ incident }) => {
+      if (!incident) return 'Scenario A did not page. See Scenario Lab for the live decision.'
+      navigate(`/incidents/${incident.id}`)
+      return `${incident.id} created from scenario A: ${incident.severity}`
     },
   )
   const scrollBy = (dir: 1 | -1) => track.current?.scrollBy({ left: dir * Math.min(420, track.current.clientWidth * 0.8), behavior: 'smooth' })

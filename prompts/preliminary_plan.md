@@ -15,7 +15,7 @@ Ready to code?
  Once you approve it, the content is written into the repo's living docs (see §16).
 
  Decisions taken (defaults; change any of them now):
- - LLM: the team's Meta LLM API. The Reasoning port gets an LLMAdapter, assumed to be OpenAI-compatible chat completions (LLM_BASE_URL, LLM_API_KEY, LLM_MODEL). The rules and fault adapters are always present.
+ - LLM: Anthropic Claude Haiku through the Messages API. The Reasoning port gets a Claude adapter (CLAUDE_API_KEY, CLAUDE_API_MODEL). The rules and fault adapters are always present.
  - Stack: Python 3.11 + FastAPI + pydantic + SQLite (WAL) backend; React + Vite + TypeScript + Tailwind + shadcn/ui frontend.
  - Infra: fixture-first. P0 runs with no Docker. The live OTel/Prometheus/Loki/Tempo adapters and the nginx two-instance LB come in P1/P2.
  - Reading: we use the corrected readings (Section 17, fixtures/corrected/) and show the Part I value beside any number that differs.
@@ -373,7 +373,7 @@ Ready to code?
    PT --> FxT[fixture] & Tempo[Tempo]
    PC --> FxC[fixture 4 sources] & Git[local git repo]
    PR --> Sim[sim cluster + GitOps sim] & GPR[Git PR adapter]
-   PRS --> LLM[Meta LLM adapter] & Rules[rules adapter] & Fault[fault adapter llm-faults.json]
+   PRS --> LLM[Claude Haiku adapter] & Rules[rules adapter] & Fault[fault adapter llm-faults.json]
    PA --> SQL[(SQLite WAL)]
    PN --> InApp[in-app / webhook]
 
@@ -556,7 +556,7 @@ Ready to code?
  - config/slo.yaml: objective, window, budgeting method, exclusions, ladder, long-window policy, latency SLI, merchant SLI, low-traffic guard (min events).
  - config/agent.yaml: reasoning adapter (llm|rules|fault), autonomy per action, kill switch, tool allowlist, budgets, approval timeout on_timeout: escalate.
  - config/platform.yaml: adapter per port, safety (human_change_hold_minutes 30, emergency_pattern ^EMERGENCY-, controllers), timezone display +06:00, DEMO_MODE.
- - .env.example: LLM_BASE_URL=, LLM_API_KEY=, LLM_MODEL=, LLM_TIMEOUT_S=30, DEMO_MODE=false, DATABASE_URL=sqlite:///data/chabagan.db.
+ - .env.example: CLAUDE_API_KEY=, CLAUDE_API_MODEL=claude-haiku-4-5-20251001, LLM_TIMEOUT_S=30, DEMO_MODE=false, DATABASE_URL=sqlite:///data/chabagan.db.
 
  6.10 ADRs to write
 
@@ -600,7 +600,7 @@ Ready to code?
  - Planner agent: turns the attribution and blast radius into a ladder plan via propose_plan; the safety chain classifies every action in code.
  - Verifier/Critic agent: checks the proposal (rejects claims not backed by evidence) and, after execution, reads the evaluator to judge "cause removed" vs "symptom resolved".
 
- 7.3 LLM adapter (Meta LLM API)
+ 7.3 LLM adapter (Anthropic Claude Haiku)
 
  - OpenAI-compatible /chat/completions via httpx, with response_format=json_object (or prompt-enforced JSON if unsupported) and tool calling if the API supports it. If not, use a JSON "next_tool" protocol parsed by our ACL.
  - Temperature 0.1, timeout 30 s, retry once, circuit breaker, cache by sha256(prompt+model), token accounting into the trajectory.
@@ -665,7 +665,7 @@ Ready to code?
  ├──────────────────────────────────────────────────────┼────────────────────────────────────────────────────────────────────────┤
  │ Long window for 5-min fixtures?                      │ assume_held by default (Appendix C); clean_prior 11.8× shown beside it │
  ├──────────────────────────────────────────────────────┼────────────────────────────────────────────────────────────────────────┤
- │ Exact Meta LLM API endpoint/model/JSON-mode support? │ OpenAI-compatible; confirm base URL + model name before H3             │
+ │ Exact Anthropic API endpoint/model/structured-output support? │ Messages API; configure Claude Haiku 4.5             │
  ├──────────────────────────────────────────────────────┼────────────────────────────────────────────────────────────────────────┤
  │ Severity formula?                                    │ Policy in §FR-BLA-3, explainable, no numeric formula needed            │
  ├──────────────────────────────────────────────────────┼────────────────────────────────────────────────────────────────────────┤
@@ -700,7 +700,7 @@ Ready to code?
  - Repo + scaffold + fixture ingest (UTC normalisation) + SQLite + event store.
  - R1 SLO engine (config-driven, per-exclusion counts, two-path SLI, ladder, recompute on edit).
  - Lifecycle state machine + history events + API error model (distinct 409s, validation order).
- - R2 attribution: rules candidates + mechanism map + Meta LLM adapter (log mode, intent, narrative) + output guardrail + decline path.
+ - R2 attribution: rules candidates + mechanism map + Claude Haiku adapter (log mode, intent, narrative) + output guardrail + decline path.
  - R3 blast radius/severity. R4 ladder + safety chain (human-recency, emergency, self-heal, idempotency, blast, autonomy, approval).
  - R5 outbox + worker execution, idempotent replay, sim cluster + GitOps sim. R6 verify / escalate / human closure with budget.
  - R15 bounded agent (4 role prompts, typed tools, trajectory, L0–L3, kill switch). R16 five guardrail layers + fault adapter (R) + injection flag (Q).
@@ -757,7 +757,7 @@ Ready to code?
  2. docs/ANALYSIS.md: §1–§3, §8–§12 of this plan, in the skill template.
  3. docs/SRS.md: §4, §5, §7 (full functional/non-functional/AI spec).
  4. docs/ARCHITECTURE.md: §6 with Mermaid diagrams, patterns map, data model, API, folder tree, config, ADR list.
- 5. A memory note recording the problem name, the chosen LLM (Meta API) and the corrected-reading decision.
+ 5. A memory note recording the problem name, the chosen LLM (Claude Haiku) and the corrected-reading decision.
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
 
 ──────────────────────────────

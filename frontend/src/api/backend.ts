@@ -1,4 +1,27 @@
-import type { HistoryEvent, IncidentStatus, IncidentSummary, Role, Severity } from './types'
+import type { ConfigRevision, HistoryEvent, MetricSeries, TraceSpan, IncidentStatus, IncidentSummary, Indicator, LogLine, Role, Severity } from './types'
+
+export interface BackendObservation {
+  indicator: Indicator
+  routes?: Record<string, Indicator['requests']>
+  fixture_logs?: LogLine[] | null
+  fixture_evidence?: { metric_series?: MetricSeries[] | null; trace_spans?: TraceSpan[] | null; config_revisions?: ConfigRevision[] | null; controllers?: { name: string; self_heal: boolean }[] }
+}
+
+export interface BackendLogReading {
+  adapter: string
+  needs_review: boolean
+  review_reasons: string[] | null
+  reading: {
+    failure_mode: string
+    failing_caller: string
+    constrained_callee: string
+    rationale: string
+    evidence_ids: string[] | null
+    counter_evidence_ids: string[] | null
+  }
+  fallback?: { reason: string; detail?: string }
+  guardrails: { layer: string; rule: string; result: string; detail?: string }[] | null
+}
 
 export const backendRoles: Record<Role, string> = {
   sre: 'sre',
@@ -25,6 +48,7 @@ export interface BackendIncident {
   summary?: string
   escalation_reason?: string
   review_reason?: string
+  labels?: Record<string, string>
   detected_at: string
   updated_at: string
   version: number
@@ -62,7 +86,28 @@ export interface BackendHistory {
   actor: BackendUser
   at: string
   note?: string
+  data?: Record<string, unknown>
 }
+
+export interface FixtureWorkflowInput {
+  expected_version: number
+  action_id?: string
+  decision?: 'confirmed' | 'rejected' | 'approved'
+  note?: string
+}
+
+export type FixtureWorkflowStep = 'attribution' | 'plans' | 'approvals' | 'actions'
+
+export interface FixtureAgentInput {
+  command: 'run' | 'approve' | 'takeover'
+  expected_version: number
+  route: string
+  note: string
+}
+
+export type GuardrailCheck =
+  | { scenario: 'Q'; reading: BackendLogReading }
+  | { scenario: 'R'; results: { id: string; guard: string; outcome: string }[] }
 
 export interface VerificationInput {
   recovered: boolean
@@ -94,7 +139,7 @@ export function historyEvent(row: BackendHistory): HistoryEvent {
   const role = row.actor.role
   return {
     id: String(row.id), entityId: row.incident_id || row.entity_id, type: row.event_type,
-    at: row.at, actor: row.actor.name || row.actor.id, note: row.note ?? '',
+    at: row.at, actor: row.actor.name || row.actor.id, note: row.note ?? '', data: row.data,
     source: role === 'agent' ? 'agent' : Object.values(backendRoles).includes(role) ? 'human' : 'system',
   }
 }

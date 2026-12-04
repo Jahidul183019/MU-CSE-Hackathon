@@ -15,6 +15,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"chabagan/internal/adapters/telemetry/fixture"
+	"chabagan/internal/core/agent"
 	"chabagan/internal/core/detect"
 	"chabagan/internal/core/domain"
 	"chabagan/internal/core/ports"
@@ -28,10 +30,13 @@ type ScenarioSource interface {
 
 // DetectDeps holds M2's services (detection engine, SLO config, fixture ingest, twin).
 type DetectDeps struct {
-	Scenarios ScenarioSource
-	SLO       detect.ConfigStore
-	LoadErr   error // why the scenarios are unavailable, if they are
-	Now       func() time.Time
+	Scenarios       ScenarioSource
+	FixtureEvidence func(string) fixture.Evidence
+	InjectionLogs   []agent.LogRecord
+	PlanFaults      []agent.PlanFault
+	SLO             detect.ConfigStore
+	LoadErr         error // why the scenarios are unavailable, if they are
+	Now             func() time.Time
 }
 
 // DefaultService is the edge-path service the SLO is defined on (statement §4).
@@ -47,7 +52,7 @@ func (s *server) mountDetect(api chi.Router) {
 	m := s.mutating(api)
 	m.Put("/slo/{service}", s.putSLO)
 	m.Post("/scenarios/{id}/inject", s.injectScenario)
-	m.Post("/incidents/{id}/attribution", s.notYet("POST /incidents/{id}/attribution", "M2 + M3", "checkpoint 2"))
+	m.Post("/incidents/{id}/attribution", s.reviewFixtureAttribution)
 	m.Post("/twin/simulate", s.notYet("POST /twin/simulate", "M2", "P1"))
 }
 
@@ -127,6 +132,11 @@ func (s *server) getSLO(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) putSLO(w http.ResponseWriter, r *http.Request) {
+	actor := actorFrom(r.Context())
+	if err := domain.Authorize(actor, domain.PermConfigEdit); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if !s.detectReady(w, r) {
 		return
 	}
@@ -167,7 +177,6 @@ func (s *server) putSLO(w http.ResponseWriter, r *http.Request) {
 			Detail:  "reload and apply your edit again", Context: map[string]any{"current_version": current.Version}})
 		return
 	}
-	actor := actorFrom(r.Context())
 	cfg.UpdatedBy = actor.ID
 	saved, err := s.Detect.SLO.Put(r.Context(), cfg, expected)
 	if err != nil {
@@ -230,8 +239,14 @@ func (s *server) getObservations(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, domain.ErrNotFound("scenario", id))
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"indicator": detect.Compute(sc, cfg, s.now()),
-			"routes": detect.RouteCounts(sc, cfg), "config": cfg})
+		out := map[string]any{"indicator": detect.Compute(sc, cfg, s.now()),
+			"routes": detect.RouteCounts(sc, cfg), "config": cfg}
+		if s.Detect.FixtureEvidence != nil {
+			evidence := s.Detect.FixtureEvidence(sc.ID)
+			out["fixture_logs"] = evidence.Logs
+			out["fixture_evidence"] = evidence
+		}
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
 	var items []observationSummary
@@ -245,8 +260,13 @@ func (s *server) getObservations(w http.ResponseWriter, r *http.Request) {
 }
 
 // injectScenario replays a scenario as an injected fault and runs detection on it.
-// Loading is not detecting: an incident is declared only when a burn tier fires.
+// Loading is not detecting: a replay can declare a page or an evidenced scoped fault.
 func (s *server) injectScenario(w http.ResponseWriter, r *http.Request) {
+	actor := actorFrom(r.Context())
+	if err := domain.Authorize(actor, domain.PermScenarioInject); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if !s.detectReady(w, r) {
 		return
 	}
@@ -271,14 +291,26 @@ func (s *server) injectScenario(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	out := map[string]any{"scenario": sc.ID, "indicator": ind, "decision": map[string]any{"pages": ind.Pages, "reason": reason}}
-	if !ind.Pages {
+	severity := domain.SeveritySEV1
+	title := fmt.Sprintf("%s: %s error budget burning (%s)", sc.ID, cfg.Service, sc.Title)
+	pod := ""
+	if !ind.Pages && s.Detect.FixtureEvidence != nil && ind.Requests.VisibleErrors > 0 {
+		pod = isolatedPod(s.Detect.FixtureEvidence(sc.ID), cfg.Service)
+		if pod != "" {
+			severity = domain.SeveritySEV2
+			title = fmt.Sprintf("%s: one pod degraded (%s)", sc.ID, pod)
+			reason = fmt.Sprintf("No page. Crash-loop evidence is confined to pod %s; %d of %d visible requests failed.", pod, ind.Requests.VisibleErrors, ind.Requests.Visible)
+		}
+	}
+	out := map[string]any{"scenario": sc.ID, "indicator": ind, "routes": detect.RouteCounts(sc, cfg),
+		"decision": map[string]any{"pages": ind.Pages, "reason": reason}}
+	if !ind.Pages && pod == "" {
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
 	inc, err := s.Incidents.Declare(r.Context(), ports.DeclareIncident{
-		Title:   fmt.Sprintf("%s: %s error budget burning (%s)", sc.ID, cfg.Service, sc.Title),
-		Service: cfg.Service, Severity: domain.SeveritySEV1, Reason: reason, Source: domain.SourceDetector,
+		Title:   title,
+		Service: cfg.Service, Severity: severity, Reason: reason, Source: domain.SourceDetector,
 		ScenarioID: sc.ID, Summary: reason, Labels: map[string]string{"scenario": sc.ID, "slo_version": fmt.Sprint(cfg.Version)},
 		Actor: actorFrom(r.Context()),
 	})

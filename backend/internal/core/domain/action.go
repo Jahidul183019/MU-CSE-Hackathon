@@ -115,7 +115,7 @@ type ReasoningRequest struct {
 // ReasoningResult is the raw, not yet validated, model output plus accounting.
 // Output guardrails validate it before anything uses it.
 type ReasoningResult struct {
-	Adapter    string          `json:"adapter"` // metallm | recorded | rules | fault
+	Adapter    string          `json:"adapter"` // claude | recorded | rules | fault
 	Model      string          `json:"model,omitempty"`
 	Output     json.RawMessage `json:"output"`
 	TokensUsed int             `json:"tokens_used"`

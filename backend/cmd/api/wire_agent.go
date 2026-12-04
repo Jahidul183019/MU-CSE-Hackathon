@@ -4,9 +4,9 @@ package main
 // services, and returns them in httpapi.AgentDeps.
 //
 // Adapter chain for AI job 1 (log -> failure mode):
-//   metallm (live Meta Model API)  ->  recorded (real answers captured by the eval)  ->  rules (flag table)
+//   claude (live Anthropic Messages API)  ->  recorded (real answers captured by the eval)  ->  rules (flag table)
 // DEMO_MODE=true skips the network and starts at "recorded".
-// The key is read from the environment only (LLM_API_KEY), never from config or logs.
+// The key is read from the environment only (CLAUDE_API_KEY), never from config or logs.
 
 import (
 	"context"
@@ -18,21 +18,13 @@ import (
 	"strings"
 	"time"
 
-	"chabagan/internal/adapters/reasoning/metallm"
+	"chabagan/internal/adapters/reasoning/claude"
 	"chabagan/internal/adapters/reasoning/recorded"
 	"chabagan/internal/adapters/reasoning/rules"
 	"chabagan/internal/core/agent"
 	"chabagan/internal/core/ports"
 	httpapi "chabagan/internal/http"
 	"chabagan/internal/platform/bootstrap"
-)
-
-// Defaults chosen by measurement (docs/AI_EVAL.md): the fastest model and effort that
-// still answer every eval case correctly.
-const (
-	defaultLLMBaseURL = "https://api.meta.ai/v1"
-	defaultLLMModel   = "muse-ember-1.0"
-	defaultLLMEffort  = "minimal"
 )
 
 func wireAgent(ctx context.Context, app *bootstrap.App) httpapi.AgentDeps {
@@ -49,10 +41,10 @@ func wireAgent(ctx context.Context, app *bootstrap.App) httpapi.AgentDeps {
 		Budget:    time.Duration(envInt("LLM_BUDGET_S", 20)) * time.Second,
 	}
 	status := map[string]any{"recorded_answers": rec.Len(), "fallback_chain": []string{"recorded", "rules"}}
-	deps := httpapi.AgentDeps{Logs: an}
+	deps := httpapi.AgentDeps{Logs: an, FixtureControl: app.Store}
 
 	demo := envBool("DEMO_MODE")
-	key := secretEnv("LLM_API_KEY")
+	key := secretEnv("CLAUDE_API_KEY")
 	switch {
 	case demo:
 		an.PrimaryOff = "demo_mode"
@@ -61,15 +53,15 @@ func wireAgent(ctx context.Context, app *bootstrap.App) httpapi.AgentDeps {
 	case key == "":
 		an.PrimaryOff = "not_configured"
 		status["mode"] = "rules_only"
-		log.Warn("LLM_API_KEY is not set: AI answers come from recordings and rules only")
+		log.Warn("CLAUDE_API_KEY is not set: AI answers come from recordings and rules only")
 	default:
-		client, err := metallm.New(metallm.Config{
-			BaseURL:         envOr("LLM_BASE_URL", defaultLLMBaseURL),
-			Model:           envOr("LLM_MODEL", defaultLLMModel),
-			APIKey:          key,
-			ReasoningEffort: envOr("LLM_REASONING_EFFORT", defaultLLMEffort),
-			Timeout:         time.Duration(envInt("LLM_TIMEOUT_S", 15)) * time.Second,
-			MaxRetries:      1,
+		client, err := claude.New(claude.Config{
+			BaseURL:    claude.APIBaseURL,
+			Model:      envOr("CLAUDE_API_MODEL", claude.DefaultModel),
+			Effort:     envOr("CLAUDE_API_EFFORT", claude.DefaultEffort),
+			APIKey:     key,
+			Timeout:    time.Duration(envInt("LLM_TIMEOUT_S", 15)) * time.Second,
+			MaxRetries: 1,
 		}, log)
 		if err != nil {
 			an.PrimaryOff = "not_configured"

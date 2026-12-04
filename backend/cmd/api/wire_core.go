@@ -5,6 +5,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
+	"strings"
 	"time"
 
 	httpapi "chabagan/internal/http"
@@ -14,13 +16,14 @@ import (
 func wireCore(app *bootstrap.App) httpapi.Deps {
 	cfg := app.Cfg
 	return httpapi.Deps{
-		Incidents:   app.Incidents,
-		Idempotency: app.Store.Idempotency(),
-		Auth:        httpapi.NewAuth(cfg.TokenSecret, cfg.Auth.TokenTTL, cfg.Auth.Users),
-		Metrics:     app.Metrics,
-		Log:         app.Log,
-		Instance:    cfg.Instance,
-		Version:     cfg.Version,
+		Incidents:     app.Incidents,
+		Idempotency:   app.Store.Idempotency(),
+		Auth:          httpapi.NewAuth(cfg.TokenSecret, cfg.Auth.TokenTTL, cfg.Auth.Users),
+		Metrics:       app.Metrics,
+		Log:           app.Log,
+		Instance:      cfg.Instance,
+		Version:       cfg.Version,
+		AllowedOrigin: strings.TrimRight(os.Getenv("FRONTEND_ORIGIN"), "/"),
 		Limits: httpapi.Limits{
 			MaxBodyBytes: cfg.HTTP.MaxBodyBytes, HandlerTimeout: cfg.HTTP.HandlerTimeout,
 			MutatingPerSecond: cfg.RateLimit.MutatingPerSecond, Burst: cfg.RateLimit.Burst,

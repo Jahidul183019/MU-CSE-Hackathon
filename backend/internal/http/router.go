@@ -33,15 +33,16 @@ type Limits struct {
 
 // Deps is everything the HTTP adapter needs. The composition root (cmd/api) builds it.
 type Deps struct {
-	Incidents   ports.IncidentCommand
-	Idempotency idempotency.Store
-	Auth        *Auth
-	Readiness   []ReadinessCheck
-	Metrics     *obs.Metrics
-	Log         *slog.Logger
-	Instance    string
-	Version     string
-	Limits      Limits
+	Incidents     ports.IncidentCommand
+	Idempotency   idempotency.Store
+	Auth          *Auth
+	Readiness     []ReadinessCheck
+	Metrics       *obs.Metrics
+	Log           *slog.Logger
+	Instance      string
+	Version       string
+	AllowedOrigin string
+	Limits        Limits
 
 	Detect DetectDeps // M2: declared in routes_detect.go, wired in cmd/api/wire_detect.go
 	Agent  AgentDeps  // M3: declared in routes_agent.go, wired in cmd/api/wire_agent.go
@@ -57,7 +58,7 @@ func NewRouter(d Deps) http.Handler {
 	s := &server{Deps: d, limiter: newLimiter(d.Limits.MutatingPerSecond, d.Limits.Burst)}
 
 	r := chi.NewRouter()
-	r.Use(s.requestMeta, s.recoverer, s.observe)
+	r.Use(s.cors, s.requestMeta, s.recoverer, s.observe)
 	r.NotFound(s.routeNotFound)
 	r.MethodNotAllowed(s.methodNotAllowed)
 

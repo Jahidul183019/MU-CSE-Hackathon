@@ -14,7 +14,7 @@
   - Engineering manager: budget remaining and which incidents consume it.
   - Users are seeded demo accounts with a role switcher. No production identity system.
 - **Constraints:** English UI (Bangla optional); local run accepted; no paid or organizer API required; a required hexagonal architecture plus 10 patterns (§10); guardrails in code.
-- **Assumptions:** corrected readings; `assume_held` for 5-minute fixtures (stated); Meta LLM API is OpenAI-compatible (confirm the base URL and model by H3); Docker Desktop on the demo laptop.
+- **Assumptions:** corrected readings; `assume_held` for 5-minute fixtures (stated); Anthropic Claude Haiku Messages API is used for AI log analysis; Docker Desktop on the demo laptop.
 
 ## 6. Functional requirements (by stage of the 8-stage chain)
 Each stage has **input → processing → output → early exit**, and every decision writes a history event.
@@ -301,7 +301,7 @@ Principle: **the database is the coordination point; every process is stateless 
 | **A. In the data:** the mesh's local rate limiter (C) | 429 + `x-envoy-ratelimited` + flag RL look like errors | Classified as **shed, not failed**; excluded from the availability SLI **and** from latency percentiles; **shed rate** reported separately; counted per exclusion rule |
 | **B. Trade-off we explain:** rate limit vs latency | Shedding protects the upstream and keeps the admitted requests fast, but rejects users. Not shedding lets queues grow → p99 latency rises → timeouts (504 UT) → retries → a metastable storm (M). Fast rejections also make p99 look **better** than it is | Show both SLIs (availability + latency) side by side; the **Pre-Flight Twin** predicts both before any limit change; a load-shedding step is always held for approval |
 | **C. Our own API** | Abuse or a runaway UI loop | nginx `limit_req` per IP (50 r/s, burst 50) + an in-Go token bucket per user/role (`x/time/rate`) for mutating routes → **429 with `Retry-After`** and our error body `{error:"RATE_LIMITED", …}` |
-| **D. Outbound calls we make** | The Meta LLM API's 429/RPM/TPM; telemetry backend overload; remediation spam | LLM: client-side token bucket + concurrency semaphore + respect `Retry-After` + back-off with jitter + breaker → rules fallback. Telemetry: per-backend token bucket and per-incident query budget. Remediation: **max 3 actions/hour** platform-wide, identical-plan limit 2 |
+| **D. Outbound calls we make** | The Anthropic API's 429/RPM/TPM; telemetry backend overload; remediation spam | LLM: client-side token bucket + concurrency semaphore + respect `Retry-After` + back-off with jitter + breaker → rules fallback. Telemetry: per-backend token bucket and per-incident query budget. Remediation: **max 3 actions/hour** platform-wide, identical-plan limit 2 |
 
 ### 7.6 Other NFRs
 | ID | Area | Requirement |

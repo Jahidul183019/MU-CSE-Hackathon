@@ -18,10 +18,24 @@ type IncidentCommand interface {
 	Close(ctx context.Context, cmd CloseIncident) (domain.Incident, domain.Closure, error)
 	Reopen(ctx context.Context, cmd ReopenIncident) (domain.Incident, error)
 	RecordReplay(ctx context.Context, cmd RecordReplay) error
+	RunFixtureAgent(ctx context.Context, cmd FixtureAgentRun) (domain.HistoryEvent, error)
 
 	Get(ctx context.Context, id domain.IncidentID) (IncidentView, error)
 	List(ctx context.Context, f IncidentFilter) (IncidentPage, error)
 	History(ctx context.Context, f HistoryFilter) ([]domain.HistoryEvent, error)
+}
+
+type FixtureAgentRun struct {
+	IncidentID      domain.IncidentID
+	Actor           domain.Actor
+	ExpectedVersion int
+	Command         string
+	Route           string
+	Digest          string
+	PolicyVersion   int
+	Observation     map[string]any
+	DurationMS      int64
+	Note            string
 }
 
 // DeclareIncident creates an incident in DETECTED (detector or human).
@@ -43,6 +57,7 @@ type DeclareIncident struct {
 // Some moves are reserved for a specific command, for example closure.
 type TransitionIncident struct {
 	IncidentID      domain.IncidentID
+	Intermediate    domain.Status // optional checked first move in the same transaction
 	To              domain.Status
 	Reason          string
 	Via             string

@@ -29,11 +29,11 @@ x-backend-env: &backend-env
   FIXTURES_DIR: /app/fixtures/corrected               # R1 scenarios (Section 17 corrected readings)
   LOG_LEVEL: ${LOG_LEVEL:-info}
   APP_VERSION: ${APP_VERSION:-dev}
+  FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-}
   SSL_CERT_DIR: /etc/ssl/certs:/app/extra-certs
-  LLM_BASE_URL: ${LLM_BASE_URL:-https://api.meta.ai/v1}   # Meta Model API (M3); server-side only
-  LLM_MODEL: ${LLM_MODEL:-muse-ember-1.0}                 # fastest model that passes the eval (docs/AI_EVAL.md)
-  LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-minimal}
-  LLM_API_KEY: ${LLM_API_KEY:-}                           # empty = recordings + rules only
+  CLAUDE_API_MODEL: ${CLAUDE_API_MODEL:-claude-haiku-4-5-20251001}
+  CLAUDE_API_EFFORT: ${CLAUDE_API_EFFORT:-}               # empty for Haiku 4.5 (it rejects effort)
+  CLAUDE_API_KEY: ${CLAUDE_API_KEY:-}                     # empty = recordings + rules only
   LLM_TIMEOUT_S: ${LLM_TIMEOUT_S:-15}                     # per attempt
   LLM_BUDGET_S: ${LLM_BUDGET_S:-20}                       # whole live attempt incl. one repair; under the 30s handler timeout
   DEMO_MODE: ${DEMO_MODE:-false}                          # true = recorded answers, then rules; no network

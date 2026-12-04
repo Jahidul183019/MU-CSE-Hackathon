@@ -30,9 +30,9 @@ func (s *server) mountIncidents(api chi.Router) {
 	m.Post("/incidents/{id}/reopen", s.reopenIncident)
 
 	// In the contract and being built (M1, checkpoint 2): plans, approvals, actions, takeover, revisions.
-	m.Post("/incidents/{id}/plans", s.notYet("POST /incidents/{id}/plans", "M1", "checkpoint 2"))
-	m.Post("/incidents/{id}/approvals", s.notYet("POST /incidents/{id}/approvals", "M1", "checkpoint 2"))
-	m.Post("/incidents/{id}/actions", s.notYet("POST /incidents/{id}/actions", "M1", "checkpoint 2"))
+	m.Post("/incidents/{id}/plans", s.proposeFixturePlan)
+	m.Post("/incidents/{id}/approvals", s.reviewFixturePlan)
+	m.Post("/incidents/{id}/actions", s.applyFixtureRollback)
 	m.Post("/incidents/{id}/takeover", s.notYet("POST /incidents/{id}/takeover", "M1", "checkpoint 2"))
 	api.Get("/revisions", s.notYet("GET /revisions", "M1", "checkpoint 2"))
 }

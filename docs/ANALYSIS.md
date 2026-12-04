@@ -4,7 +4,7 @@ _Last updated: 4 Dec 2026, ~13:00 BST (finalized with the master plan `prompts/F
 > **Final decisions (master plan):**
 > - Stack: **Go** backend (hexagonal), **React** (Vite + TS + Tailwind + shadcn/ui + Motion) frontend, **PostgreSQL**.
 > - Edge: **nginx in front of 2 API instances** + a separate worker (R17 moves into the core build).
-> - LLM: **Meta LLM API** (OpenAI-compatible adapter) + rules and fault adapters.
+> - LLM: **Anthropic Claude Haiku** (Messages API adapter) + rules and fault adapters.
 > - Reading: **corrected** (Section 17), with Part I values shown beside.
 > - Flagship innovation: **Pre-Flight Twin**. See `SRS.md`, `ARCHITECTURE.md`, `PLAN.md`, `SECURITY.md`, `CHECKPOINT_PLAYBOOK.md`.
 

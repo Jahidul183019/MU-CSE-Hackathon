@@ -42,7 +42,7 @@ _Written 4 Dec 2026, BST. The numbers come from the organizer fixtures (`tests/a
 | Frontend | **React + Vite + TypeScript + Tailwind + shadcn/ui** | Fast to build, follows the organizer frontend guide |
 | Database | **PostgreSQL** | Shared by both API instances and the worker; unique keys make actions run once; `SKIP LOCKED` job queue |
 | Runtime | **Docker Compose:** nginx → api-1 + api-2 → Postgres, plus a worker | Two instances behind a load balancer is R17; one command starts everything |
-| AI | **Meta LLM API** (OpenAI-compatible), plus a rules fallback and a recorded/`DEMO_MODE` adapter | It's the team's key; the fallback keeps the demo alive without Wi-Fi |
+| AI | **Anthropic Claude Haiku** (Messages API), plus a rules fallback and a recorded/`DEMO_MODE` adapter | Server-side API key; the fallback keeps the demo alive without Wi-Fi |
 | Data reading | **Corrected fixtures (§17)**, with the Part I values shown beside them | The statement's errata say the corrected values are the right ones |
 | Remediation | **Simulated cluster + a real local Git repo** for PRs | The statement allows simulation; Git PRs show the R11 flow for real |
 | Architecture | **Hexagonal** (ports and adapters), enforced by a test | Required by statement §19 |
@@ -89,7 +89,7 @@ Priority: **P0** must work by CP2 (22:00). **P1** is done overnight. **P2** only
 | Time | M1, Platform | M2, Detection | M3, AI & Security | M4, UI & QA |
 |---|---|---|---|---|
 | 10:00–12:00 | Analysis, plan, docs (all) | ← | ← | ← |
-| 12:00–13:00 | Repo, CI, contracts (OpenAPI, ports, domain), schema v1 | Fixture ingest (UTC, seeds), request table | Meta LLM adapter, JSON schema, cache and breaker | Vite + Tailwind + shadcn scaffold, API client |
+| 12:00–13:00 | Repo, CI, contracts (OpenAPI, ports, domain), schema v1 | Fixture ingest (UTC, seeds), request table | Claude Haiku adapter, JSON schema, cache and breaker | Vite + Tailwind + shadcn scaffold, API client |
 | 13:00–15:30 | Compose (nginx + api-1/2 + worker + Postgres), healthz/readyz; lifecycle, event store, incidents API | SLI + exclusions + budget + burn ladder + recompute (R1) | Agent loop + tools + trajectory skeleton | Overview, Scenario Lab, Observe panel |
 | 15:30–16:00 | **CP1 prep: all four at the table by 15:55** | ← | ← | Slides + script |
 | **16:00** | **CHECKPOINT 1** | | | |
@@ -130,7 +130,7 @@ Stand-ups of 10 minutes each: 13:00, 15:00, 19:00, 23:00, 03:30, 06:00. Someone 
 
 | Risk | Effect | Mitigation |
 |---|---|---|
-| Wi-Fi drops, or the Meta API is slow or rate-limited | AI features fail live | 30 s timeout, circuit breaker, rules fallback with an "AI unavailable" banner, `DEMO_MODE` cache, phone hotspot |
+| Wi-Fi drops, or the Anthropic API is slow or rate-limited | AI features fail live | 30 s timeout, circuit breaker, rules fallback with an "AI unavailable" banner, `DEMO_MODE` cache, phone hotspot |
 | Frontend starts late | UI/UX marks (15) at risk | M4 scaffolds immediately after CP1; backend exposes JSON early so screens can be built against it |
 | Part II is too big | Unfinished features | P0 first, strictly; Part II in priority order; label anything simulated as simulated |
 | Hard-coded IDs break on a regenerated seed | Lost functionality marks | Seed-7 regeneration test plus a grep for IDs in CI |
@@ -144,7 +144,7 @@ Stand-ups of 10 minutes each: 13:00, 15:00, 19:00, 23:00, 03:30, 06:00. Someone 
 - Analysis, SRS, architecture, ADRs, plan PDF.
 - Backend skeleton:
   - domain, lifecycle with tests, incident service, events bus;
-  - agent log-reader, Meta LLM / recorded / rules reasoning adapters;
+  - agent log-reader, Claude Haiku / recorded / rules reasoning adapters;
   - Postgres store and outbox, memory store.
 - `deploy/docker-compose.yml` and nginx.
 
@@ -213,7 +213,7 @@ Running across all stages:
 
 ### Where the AI works and where code decides
 
-| AI (Meta LLM, JSON-schema validated) | Code (deterministic Go, unit-tested) |
+| AI (Claude Haiku, JSON-schema validated) | Code (deterministic Go, unit-tested) |
 |---|---|
 | Unstructured proxy log → mesh failure mode | SLI, exclusions, budget, burn, tiers |
 | Config diff + commit message → intent (mistake, deliberate mitigation, or unclear) | Severity, blast radius |
@@ -225,7 +225,7 @@ Running across all stages:
 
 - A Go **hexagonal core** with no HTTP, SQL or LLM imports.
 - **Ports:** MetricsQuery, LogQuery, TraceQuery, ChangeEvent, Remediation, Reasoning, AuditStore, Notification, Clock.
-- **Adapters:** fixture/live telemetry, Meta LLM/rules/fault reasoning, simulated cluster/Git PR remediation, Postgres.
+- **Adapters:** fixture/live telemetry, Claude Haiku/rules/fault reasoning, simulated cluster/Git PR remediation, Postgres.
 - **Runtime:** React → nginx → api-1 / api-2 → Postgres, with a worker for the agent, the outbox and verification.
 
 ---
@@ -318,7 +318,7 @@ Plan: the full chain on scenarios A to H by 10 PM, Part II overnight, and code f
 
 **[Slide 2] M3, 1:30–1:50**
 
-"The AI sits behind the Reasoning port: the Meta LLM, a rules engine, or a fault injector for testing. The agent may only call typed tools, and five guardrail layers check every input, tool call and output. If the Meta API goes down, we switch to rules and the same incident still runs."
+"The AI sits behind the Reasoning port: Claude Haiku, a rules engine, or a fault injector for testing. The agent may only call typed tools, and five guardrail layers check every input, tool call and output. If the Anthropic API goes down, we switch to rules and the same incident still runs."
 
 **[Slide 3: Scenario A] M2, 1:50–2:20**
 
@@ -586,7 +586,7 @@ In Q the injected commit is flagged, nothing happens because of it, and the real
 
 Each of the five faulty outputs in R is rejected by a **named** guardrail.
 
-**42. What if the Meta API is down or the Wi-Fi fails?**
+**42. What if the Anthropic API is down or the Wi-Fi fails?**
 The call has a 30 s timeout, and a circuit breaker opens after 3 failures. We then fall back to the rules engine with a visible **"AI unavailable"** banner; the input is preserved and the record goes to manual review. `DEMO_MODE` serves recorded answers so the demo works offline.
 
 **43. What are the autonomy levels, and what does the kill switch do?**
@@ -611,7 +611,7 @@ You can replay it step by step. We show evidence strength (strong / partial / in
 **45. What is hexagonal architecture, and how do you enforce it?**
 The domain core (SLI maths, attribution, safety chain, state machine) is pure Go with no HTTP, SQL, LLM or Git imports.
 - It talks to the world through **ports**: MetricsQuery, LogQuery, TraceQuery, ChangeEvent, Remediation, Reasoning, AuditStore, Notification, Clock.
-- **Adapters** plug into those ports: fixture or live telemetry; Meta LLM, rules or fault reasoning; Postgres.
+- **Adapters** plug into those ports: fixture or live telemetry; Claude Haiku, rules or fault reasoning; Postgres.
 - An **architecture test** fails the build if the core imports an adapter or framework.
 
 Analogy: a laptop with USB-C ports. Any charger that fits the port works.
@@ -638,7 +638,7 @@ Each member owns their folders (CODEOWNERS). The API contract, domain and ports 
 
 **49. What's done now versus your plan? What's next by CP2?**
 _Answer honestly from section 1.10._
-- **Done:** analysis, SRS, architecture, ADRs, and the backend skeleton (domain, lifecycle with tests, incident service, events, the Meta LLM / rules / recorded reasoning adapters, the Postgres store and outbox), plus compose and nginx.
+- **Done:** analysis, SRS, architecture, ADRs, and the backend skeleton (domain, lifecycle with tests, incident service, events, the Claude Haiku / rules / recorded reasoning adapters, the Postgres store and outbox), plus compose and nginx.
 - **Behind:** the frontend scaffold, scenario wiring, and commits from all four. Re-planned to land within the next hour.
 - **By 22:00:** scenario A end to end in the UI, plus B, E, F, G, H, Q, R, the kill switch and failover.
 
