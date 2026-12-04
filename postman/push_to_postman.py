@@ -23,7 +23,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 API = "https://api.getpostman.com"
-COLLECTION = HERE / "CHA-BAGAN-OPS-AI.postman_collection.json"
+COLLECTIONS = [HERE / "CHA-BAGAN-OPS-AI.postman_collection.json", HERE / "CHA-BAGAN-live-cases.postman_collection.json"]
 ENVIRONMENTS = [HERE / "local.postman_environment.json", HERE / "render.postman_environment.json"]
 
 
@@ -58,10 +58,10 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
 
-    collection = json.loads(COLLECTION.read_text(encoding="utf-8"))
+    collections = [json.loads(p.read_text(encoding="utf-8")) for p in COLLECTIONS if p.exists()]
     envs = [json.loads(p.read_text(encoding="utf-8")) for p in ENVIRONMENTS]
     if a.dry_run:
-        print(f"would sync collection '{collection['info']['name']}' and environments {[e['name'] for e in envs]}")
+        print(f"would sync collections {[c['info']['name'] for c in collections]} and environments {[e['name'] for e in envs]}")
         return 0
     key = api_key()
     me = call(key, "GET", "/me").get("user", {})
@@ -69,16 +69,18 @@ def main() -> int:
     ws_q = f"?workspace={a.workspace}" if a.workspace else ""
 
     existing = {c["name"]: c["uid"] for c in call(key, "GET", "/collections" + ws_q).get("collections", [])}
-    name = collection["info"]["name"]
-    payload = {"collection": {k: v for k, v in collection.items()}}
-    payload["collection"]["info"] = {k: v for k, v in collection["info"].items() if k != "_postman_id"}
-    if name in existing:
-        uid = existing[name]
-        call(key, "PUT", f"/collections/{uid}", payload)
-        print(f"updated collection '{name}' ({uid})")
-    else:
-        uid = call(key, "POST", "/collections" + ws_q, payload)["collection"]["uid"]
-        print(f"created collection '{name}' ({uid})")
+    uid = ""
+    for collection in collections:
+        name = collection["info"]["name"]
+        payload = {"collection": dict(collection)}
+        payload["collection"]["info"] = {k: v for k, v in collection["info"].items() if k != "_postman_id"}
+        if name in existing:
+            uid = existing[name]
+            call(key, "PUT", f"/collections/{uid}", payload)
+            print(f"updated collection '{name}' ({uid})")
+        else:
+            uid = call(key, "POST", "/collections" + ws_q, payload)["collection"]["uid"]
+            print(f"created collection '{name}' ({uid})")
 
     existing_env = {e["name"]: e["uid"] for e in call(key, "GET", "/environments" + ws_q).get("environments", [])}
     for env in envs:
@@ -89,7 +91,8 @@ def main() -> int:
         else:
             call(key, "POST", "/environments" + ws_q, body)
             print(f"created environment '{env['name']}'")
-    print(f"open it in Postman: Collections > '{name}', select 'CHA-BAGAN local', Run collection.")
+    print("open it in Postman: Collections, select 'CHA-BAGAN local', Run collection. For the real-life cases,")
+    print("run 'CHA-BAGAN OPS AI - real-life cases (data-driven)' with the data file postman/data/live-cases.json.")
     print(f"or run the cloud copy headless: npx newman run {API}/collections/{uid} --postman-api-key \"$POSTMAN_API_KEY\" -e postman/local.postman_environment.json")
     return 0
 

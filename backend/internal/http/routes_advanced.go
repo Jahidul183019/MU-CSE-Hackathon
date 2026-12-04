@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 
@@ -115,6 +116,9 @@ func (s *server) analysis(r *http.Request, id string) (advanced.Analysis, error)
 	if a, ok := s.Advanced.cache[key]; ok {
 		return a, nil
 	}
+	if len(s.Advanced.cache) >= maxCachedAnalyses {
+		s.Advanced.cache = map[string]advanced.Analysis{} // bounded: a cheap refill beats unbounded growth
+	}
 	a := advanced.Analyze(sc, advanced.DefaultConfig(slo))
 	s.Advanced.cache[key] = a
 	return a, nil
@@ -128,14 +132,30 @@ type advancedItem struct {
 	Headline  string `json:"headline"`
 }
 
+const (
+	maxListedLive     = 20  // newest live datasets in the scenario list
+	maxCachedAnalyses = 256 // analyses kept per API instance
+)
+
 func (s *server) listAdvanced(w http.ResponseWriter, r *http.Request) {
 	if !s.advancedReady(w, r) {
 		return
 	}
 	items := []advancedItem{}
 	ids := s.Advanced.Scenarios.IDs()
+	liveTotal := 0
 	if s.Advanced.Live != nil {
-		ids = append(ids, s.Advanced.Live.IDs()...)
+		// Only the newest live datasets: listing must not assemble every upload ever made
+		// (each is megabytes of batches). All of them stay on GET /api/ingest/datasets.
+		ds, _ := s.Advanced.Live.Store.Datasets(r.Context())
+		liveTotal = len(ds)
+		sort.SliceStable(ds, func(i, j int) bool { return ds[i].CreatedAt.After(ds[j].CreatedAt) })
+		for i, d := range ds {
+			if i == maxListedLive {
+				break
+			}
+			ids = append(ids, ingest.Prefix+d.ID)
+		}
 	}
 	for _, id := range ids {
 		a, err := s.analysis(r, id)
@@ -144,7 +164,8 @@ func (s *server) listAdvanced(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, advancedItem{Summary: a.Scenario, Verdict: a.Verdict, Mechanism: a.Mechanism, Severity: a.Severity, Headline: a.Summary})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "label": "measured on fixtures/advanced; ground truth is withheld by the organisers"})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "label": "measured on fixtures/advanced; ground truth is withheld by the organisers",
+		"live_datasets": liveTotal, "live_listed": min(liveTotal, maxListedLive)})
 }
 
 // getAdvanced returns the full evaluation. ?view=observation|attribution trims it.

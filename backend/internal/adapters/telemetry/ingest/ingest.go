@@ -570,10 +570,25 @@ func Assemble(d domain.IngestDataset, batches []domain.IngestBatch) (*advanced.S
 		seen[string(raw)] = true
 		uniq = append(uniq, c)
 	}
+	// By instant, not as text: "2026-12-05T03:29:00+06:00" (21:29Z on the 4th) sorts after
+	// "2026-12-04T22:00:00Z" as text. Equal instants take a content order, so the order the
+	// records arrived in never decides anything.
+	at := func(c map[string]any) time.Time {
+		s, _ := c["at"].(string)
+		t, err := time.Parse(time.RFC3339Nano, s)
+		if err != nil {
+			return time.Time{}
+		}
+		return t
+	}
 	sort.SliceStable(uniq, func(i, j int) bool {
-		ai, _ := uniq[i]["at"].(string)
-		aj, _ := uniq[j]["at"].(string)
-		return ai < aj
+		ti, tj := at(uniq[i]), at(uniq[j])
+		if !ti.Equal(tj) {
+			return ti.Before(tj)
+		}
+		ri, _ := json.Marshal(uniq[i])
+		rj, _ := json.Marshal(uniq[j])
+		return string(ri) < string(rj)
 	})
 	doc.Changes = uniq
 
@@ -661,7 +676,12 @@ type Source struct {
 	Store ports.TelemetryIngest
 	mu    sync.Mutex
 	cache map[string]cached
+	order []string // insertion order, to bound the cache
 }
+
+// maxAssembled bounds the assembled datasets kept in memory per API instance (each holds
+// its series, spans, logs and changes); the oldest is dropped first.
+const maxAssembled = 32
 
 type cached struct {
 	version int
@@ -721,6 +741,13 @@ func (s *Source) Load(ctx context.Context, id string) (*advanced.Scenario, Repor
 	s.mu.Lock()
 	if s.cache == nil {
 		s.cache = map[string]cached{}
+	}
+	if _, ok := s.cache[id]; !ok {
+		s.order = append(s.order, id)
+		for len(s.order) > maxAssembled {
+			delete(s.cache, s.order[0])
+			s.order = s.order[1:]
+		}
 	}
 	s.cache[id] = cached{version: d.Version, sc: sc, rep: rep, err: err}
 	s.mu.Unlock()

@@ -7,6 +7,9 @@
 //   npx newman run postman/CHA-BAGAN-OPS-AI.postman_collection.json -e postman/local.postman_environment.json
 //
 //   node postman/run_collection.mjs [environment.json] [--folder "<name prefix>"] [--verbose]
+//   node postman/run_collection.mjs --collection <file> --data <iterations.json> [--only <case,case>]
+//     (iteration data as in Postman's Collection Runner / newman -d: one run of the collection
+//      per row; {{column}} and pm.iterationData read the row)
 import { readFileSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -17,14 +20,21 @@ const args = process.argv.slice(2);
 const flag = (n) => { const i = args.indexOf(n); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
 const onlyFolder = flag("--folder");
 const reportFile = flag("--report");
+const collectionFile = flag("--collection");
+const dataFile = flag("--data");
+const only = flag("--only");
 const verbose = args.includes("--verbose") && args.splice(args.indexOf("--verbose"), 1);
-const collection = JSON.parse(readFileSync(join(here, "CHA-BAGAN-OPS-AI.postman_collection.json"), "utf8"));
+const collection = JSON.parse(readFileSync(collectionFile || join(here, "CHA-BAGAN-OPS-AI.postman_collection.json"), "utf8"));
+let iterations = dataFile ? JSON.parse(readFileSync(dataFile, "utf8")) : [{}];
+if (only) iterations = iterations.filter((row) => only.split(",").includes(String(row.case)));
 const envFile = args[0] || join(here, "local.postman_environment.json");
 const env = Object.fromEntries(JSON.parse(readFileSync(envFile, "utf8")).values.filter((v) => v.enabled !== false).map((v) => [v.key, v.value]));
 const coll = Object.fromEntries((collection.variable || []).map((v) => [v.key, v.value]));
-const local = {};
+let local = {};
+let data = {};
+let iteration = 0;
 
-const lookup = (k) => (k in local ? local[k] : k in coll ? coll[k] : env[k]);
+const lookup = (k) => (k in local ? local[k] : k in data ? data[k] : k in coll ? coll[k] : env[k]);
 const dynamic = { $guid: () => randomUUID(), $timestamp: () => String(Math.floor(Date.now() / 1000)), $randomInt: () => String(Math.floor(Math.random() * 1000)) };
 const replaceIn = (s) => String(s).replace(/\{\{(\$?[\w.-]+)\}\}/g, (m, k) => (dynamic[k] ? dynamic[k]() : lookup(k) !== undefined ? String(lookup(k)) : m));
 
@@ -102,7 +112,7 @@ async function runScript(lines, pm) {
     pending.push(send({ method: o.method || "GET", url: replaceIn(o.url), headers, body: body === undefined ? undefined : replaceIn(body) })
       .then((r) => { try { cb && cb(r.code ? null : new Error(r.text), responseApi(r)); } catch (e) { pm._results.push([false, "sendRequest callback", e.message]); } }));
   };
-  const log = (...a) => verbose && console.log("      log:", ...a);
+  const log = (...a) => (verbose || dataFile) && console.log("      log:", ...a);
   try {
     new Function("pm", "postman", "console", "setTimeout", lines.join("\n"))(pm, { setNextRequest: pm.execution.setNextRequest }, { log, info: log, warn: log, error: log }, timer);
   } catch (e) { pm._results.push([false, "script error", e.message]); }
@@ -113,7 +123,8 @@ function makePm(item, requestState) {
   const results = [];
   const pm = {
     _results: results,
-    info: { requestName: item.name, eventName: "" },
+    info: { requestName: item.name, eventName: "", iteration, iterationCount: iterations.length },
+    iterationData: { get: (k) => data[k], has: (k) => k in data, toObject: () => ({ ...data }), unset: (k) => { delete data[k]; } },
     request: {
       method: requestState.method,
       url: { toString: () => requestState.url },
@@ -148,6 +159,11 @@ const flat = [];
 let passed = 0, failed = 0, requests = 0;
 const failures = [], report = [];
 const t0 = Date.now();
+for (iteration = 0; iteration < iterations.length; iteration++) {
+data = iterations[iteration];
+local = {};
+if (dataFile) console.log(`
+== iteration ${iteration + 1}/${iterations.length}: ${data.case ?? ""} ${data.expect ? "(expect " + data.expect + ")" : ""}`);
 for (let i = 0; i < flat.length; i++) {
   const { item, path, events } = flat[i];
   if (onlyFolder && !path.join("/").startsWith(onlyFolder) && !path[0]?.startsWith("00")) continue;
@@ -171,7 +187,7 @@ for (let i = 0; i < flat.length; i++) {
   pm.response = responseApi(res);
   pm._results.push(...pmPre._results);
   for (const ev of [...events, ...(item.event || [])]) if (ev.listen === "test") await runScript(ev.script.exec, pm);
-  const name = [...path, item.name].join(" / ");
+  const name = (dataFile ? `[${data.case ?? iteration + 1}] ` : "") + [...path, item.name].join(" / ");
   const ok = pm._results.every((x) => x[0]);
   console.log(`${ok ? "PASS" : "FAIL"} ${r.method.padEnd(6)} ${String(res.code).padStart(3)} ${String(res.ms).padStart(5)}ms  ${name}`);
   for (const [good, tn, msg] of pm._results) {
@@ -184,6 +200,7 @@ for (let i = 0; i < flat.length; i++) {
     const j = flat.findIndex((f) => f.item.name === state.next);
     if (j >= 0) i = j - 1;
   }
+}
 }
 const secs = ((Date.now() - t0) / 1000).toFixed(1);
 console.log(`\n${requests} requests, ${passed} assertions passed, ${failed} failed (${secs}s)`);
