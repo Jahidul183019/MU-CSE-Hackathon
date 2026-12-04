@@ -42,6 +42,8 @@ type Deps struct {
 	Instance    string
 	Version     string
 	Limits      Limits
+	// CORSOrigins lists browser origins allowed to call the API cross-origin (cors.go).
+	CORSOrigins []string
 
 	Detect DetectDeps // M2: declared in routes_detect.go, wired in cmd/api/wire_detect.go
 	Agent  AgentDeps  // M3: declared in routes_agent.go, wired in cmd/api/wire_agent.go
@@ -57,7 +59,7 @@ func NewRouter(d Deps) http.Handler {
 	s := &server{Deps: d, limiter: newLimiter(d.Limits.MutatingPerSecond, d.Limits.Burst)}
 
 	r := chi.NewRouter()
-	r.Use(s.requestMeta, s.recoverer, s.observe)
+	r.Use(s.cors, s.requestMeta, s.recoverer, s.observe)
 	r.NotFound(s.routeNotFound)
 	r.MethodNotAllowed(s.methodNotAllowed)
 
