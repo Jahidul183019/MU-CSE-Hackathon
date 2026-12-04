@@ -199,3 +199,84 @@ func TestIngestCornerCases(t *testing.T) {
 		t.Fatalf("grid handling: %v", hd)
 	}
 }
+
+// QA findings on live data (5 Dec): the dataset's own service is measured, a raised pool limit
+// is never blamed (or reverted), no SLI is never "healthy", a second inject of the same data
+// answers the open incident, and a replayed push says so consistently.
+func TestIngestQAFindings(t *testing.T) {
+	h := newHarness(t, withIngest(t))
+	cum := func(perMin float64, from int) string {
+		v := make([]string, 120)
+		x := 0.0
+		for i := range v {
+			if i >= from {
+				x += perMin
+			}
+			v[i] = fmt.Sprint(x)
+		}
+		return "[" + strings.Join(v, ",") + "]"
+	}
+	grid := func(name, labels, values string) string {
+		return fmt.Sprintf(`{"name":%q,"labels":%s,"start":"2026-12-05T00:00:00Z","step_seconds":60,"values":%s}`, name, labels, values)
+	}
+	push := func(ds, kind, key, body string) {
+		t.Helper()
+		if r := h.do(http.MethodPost, "/api/ingest/datasets/"+ds+"/"+kind, "sre-demo", key, body); r.status != http.StatusAccepted {
+			t.Fatalf("push %s %s: %d %v", ds, kind, r.status, r.body)
+		}
+	}
+
+	// #2: the SLO is measured on the dataset's service, not payments-api.
+	h.do(http.MethodPost, "/api/ingest/datasets", "sre-demo", "k-qa-c", `{"id":"qa-checkout","service":"checkout-api"}`)
+	push("qa-checkout", "metrics", "k-qa-c1", `{"series":[`+
+		grid("istio_requests_total", `{"reporter":"destination","destination_service":"checkout-api","response_code":"200","response_flags":"-"}`, cum(750, 0))+","+
+		grid("istio_requests_total", `{"reporter":"destination","destination_service":"checkout-api","response_code":"500","response_flags":"-"}`, cum(250, 0))+`]}`)
+	r := h.do(http.MethodGet, "/api/advanced/scenarios/live:qa-checkout", "sre-demo", "", "")
+	obs, _ := r.body["observation"].(map[string]any)
+	avail, _ := obs["availability"].(map[string]any)
+	if r.status != http.StatusOK || obs["service"] != "checkout-api" || r.body["caller"] != "checkout-api" || avail["pages"] != true {
+		t.Fatalf("checkout-api must be measured and page at 25%% errors: %d service=%v caller=%v pages=%v", r.status, obs["service"], r.body["caller"], avail["pages"])
+	}
+	// Minor: a second inject of the same data (new key) returns the open incident.
+	first := h.do(http.MethodPost, "/api/advanced/scenarios/live:qa-checkout/inject", "sre-demo", "k-qa-i1", "")
+	second := h.do(http.MethodPost, "/api/advanced/scenarios/live:qa-checkout/inject", "sre-demo", "k-qa-i2", "")
+	i1, _ := first.body["incident"].(map[string]any)
+	i2, _ := second.body["incident"].(map[string]any)
+	if first.status != http.StatusCreated || second.status != http.StatusOK || i1 == nil || i2 == nil || i1["id"] != i2["id"] || i1["service"] != "checkout-api" {
+		t.Fatalf("inject twice: %d/%d %v vs %v", first.status, second.status, i1, i2)
+	}
+
+	// #4: no SLI series for the service is refused, never "healthy".
+	h.do(http.MethodPost, "/api/ingest/datasets", "sre-demo", "k-qa-n", `{"id":"qa-nosli","service":"payments-api"}`)
+	push("qa-nosli", "metrics", "k-qa-n1", `{"series":[`+grid("node_cpu_seconds_total", `{"cpu":"0","mode":"idle"}`, cum(30, 0))+`]}`)
+	r = h.do(http.MethodGet, "/api/advanced/scenarios/live:qa-nosli", "sre-demo", "", "")
+	if r.status != http.StatusUnprocessableEntity || !strings.Contains(fmt.Sprint(r.body), "no SLI series for payments-api") {
+		t.Fatalf("no SLI must be 422: %d %v", r.status, r.body)
+	}
+
+	// #3: raising a pool limit cannot cause an overflow: ruled out, never attributed or reverted.
+	h.do(http.MethodPost, "/api/ingest/datasets", "sre-demo", "k-qa-r", `{"id":"qa-raise","service":"payments-api"}`)
+	push("qa-raise", "metrics", "k-qa-r1", `{"series":[`+
+		grid("istio_requests_total", `{"reporter":"destination","destination_service":"payments-api","response_code":"200","response_flags":"-"}`, cum(1000, 0))+","+
+		grid("istio_requests_total", `{"reporter":"source","source_workload":"payments-api","destination_service":"inventory-service","response_code":"503","response_flags":"UO"}`, cum(150, 100))+","+
+		grid("envoy_cluster_upstream_cx_overflow", `{"cluster":"outbound|8080||inventory-service.payments.svc.cluster.local"}`, cum(160, 100))+`]}`)
+	push("qa-raise", "changes", "k-qa-r2", `{"changes":[{"source":"git","at":"2026-12-05T01:30:00Z","repo":"infra/mesh","sha":"abc1234",
+		"author":"dev@example.test","merged_by":"dev@example.test","signed":true,"path":"destinationrules/inventory-service.yaml",
+		"field":"trafficPolicy.connectionPool.tcp.maxConnections","previous":"100","current":"500","message":"more headroom"}]}`)
+	r = h.do(http.MethodGet, "/api/advanced/scenarios/live:qa-raise?view=attribution", "sre-demo", "", "")
+	cands, _ := r.body["candidates"].([]any)
+	if r.status != http.StatusOK || r.body["verdict"] == "attributed" || len(cands) != 0 || !strings.Contains(fmt.Sprint(r.body["ruled_out"]), "not a decrease") {
+		t.Fatalf("a raised limit must be ruled out: %d verdict=%v candidates=%v ruled_out=%v", r.status, r.body["verdict"], cands, r.body["ruled_out"])
+	}
+	if s, _ := r.body["summary"].(string); strings.HasSuffix(strings.TrimSpace(s), "Missing:") {
+		t.Fatalf("summary ends with an empty Missing: %q", s)
+	}
+
+	// Minor: a replayed push says replay and replayed alike.
+	body := `{"series":[` + grid("up", `{"job":"x"}`, cum(0, 0)) + `]}`
+	push("qa-raise", "metrics", "k-qa-rep", body)
+	r = h.do(http.MethodPost, "/api/ingest/datasets/qa-raise/metrics", "sre-demo", "k-qa-rep", body)
+	if r.body["replayed"] != true || r.body["replay"] != true {
+		t.Fatalf("replay flags: %v", r.body)
+	}
+}

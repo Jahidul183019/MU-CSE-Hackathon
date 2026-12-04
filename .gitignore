@@ -30,3 +30,6 @@ security/reports/raw/
 
 # Real-life live-data cases: ~107 MB, regenerated deterministically by tools/make_live_cases.py
 postman/data/
+
+# Local prompt notes, not part of the build
+prompts/

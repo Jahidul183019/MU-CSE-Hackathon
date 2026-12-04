@@ -392,6 +392,39 @@ func trippedBreaker(s *Scenario, field string) (counter string, rose float64, we
 	return "", 0, 0
 }
 
+// raisesLimit reports a numeric connectionPool change that kept or raised the limit. Only a
+// decrease can produce an overflow or queueing (as latentRisks and Part I attribution assume).
+func raisesLimit(c domain.ChangeEvent) bool {
+	if !strings.Contains(c.Field, "connectionPool") {
+		return false
+	}
+	var p, q float64
+	if _, err := fmt.Sscan(c.PreviousValue, &p); err != nil {
+		return false
+	}
+	if _, err := fmt.Sscan(c.CurrentValue, &q); err != nil {
+		return false
+	}
+	return q >= p
+}
+
+// failureCodes names the status codes the callee answered itself, e.g. "500" or "500/503".
+func failureCodes(a *Analysis) string {
+	seen := map[string]bool{}
+	var out []string
+	for _, c := range a.Classes {
+		if c.Mechanism == MechUpstreamApp && c.Code != "" && !seen[c.Code] {
+			seen[c.Code] = true
+			out = append(out, c.Code)
+		}
+	}
+	sort.Strings(out)
+	if len(out) == 0 {
+		return "5xx"
+	}
+	return strings.Join(out, "/")
+}
+
 func rankChanges(s *Scenario, a *Analysis, ref time.Time) {
 	callee := a.Callee
 	counts := map[string]*SourceSearched{}
@@ -462,6 +495,11 @@ func rankChanges(s *Scenario, a *Analysis, ref time.Time) {
 		mm := mechanismMatches(a.Mechanism, c)
 		if !mm && a.Mechanism != MechNone {
 			rule(fmt.Sprintf("on the path, but a change to %s cannot produce %s", nonEmpty(c.Field, c.ObjectKind), a.Mechanism))
+			continue
+		}
+		if (a.Mechanism == MechPoolOverflow || a.Mechanism == MechLatency) && raisesLimit(c) {
+			// More capacity cannot overflow or queue; reverting it would cut capacity mid-incident.
+			rule(fmt.Sprintf("%s went %s -> %s: not a decrease, so it cannot cause an overflow", c.Field, c.PreviousValue, c.CurrentValue))
 			continue
 		}
 		age := ref.Sub(live)
@@ -596,14 +634,17 @@ func decide(s *Scenario, a *Analysis, cfg Config) {
 		return
 	case a.Mechanism == MechUpstreamApp && len(a.Candidates) == 0:
 		a.Verdict = VerdictOutsideMesh
-		a.Summary = fmt.Sprintf("Cause outside the mesh: genuine 503s at both reporters, no overflow and no ejection, so the mesh configuration is exonerated. Upstream dependency named: %s. No change in any of the four sources explains it.", a.Callee)
+		a.Summary = fmt.Sprintf("Cause outside the mesh: genuine %ss at both reporters, no overflow and no ejection, so the mesh configuration is exonerated. Upstream dependency named: %s. No change in any of the four sources explains it.", failureCodes(a), a.Callee)
 		a.Discriminator = "flag '-' at reporter=source and reporter=destination (the callee answered 5xx itself) vs UO only at the caller for a pool breaker"
 		a.Question = "Is " + a.Callee + "'s own dependency (for example its database pool) saturated?"
 		return
 	}
 	if len(a.Candidates) == 0 || !a.Candidates[0].Mechanism {
 		a.Verdict = VerdictInsufficient
-		a.Summary = "Insufficient evidence: the mechanism is " + a.Mechanism + " toward " + nonEmpty(a.Callee, "an upstream") + ", but no change that can produce it is visible. Missing: " + strings.Join(a.Gaps, "; ")
+		a.Summary = "Insufficient evidence: the mechanism is " + a.Mechanism + " toward " + nonEmpty(a.Callee, "an upstream") + ", but no change that can produce it is visible."
+		if len(a.Gaps) > 0 {
+			a.Summary += " Missing: " + strings.Join(a.Gaps, "; ")
+		}
 		a.Question = "Which change touched " + nonEmpty(a.Callee, "the upstream") + "'s traffic policy around the onset? The record is incomplete."
 		return
 	}

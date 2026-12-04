@@ -150,6 +150,14 @@ func round(x float64, p int) float64 {
 // availability selections: user requests seen by the service's own sidecar, plus the
 // failures of its dependency calls (payments-api has no fallback, so a failed ledger
 // call fails the user's request; the assumption is stated in the report).
+// HasSLI reports whether svc served any request in the window, as its own sidecar reports it.
+// Without that there is no SLI: never "healthy" from silence.
+func (s *Scenario) HasSLI(svc string) bool {
+	_, served, _ := s.availability(svc)
+	v, _ := served.sum(0, s.Points)
+	return v > 0
+}
+
 func (s *Scenario) availability(svc string) (good, served, depFail selection) {
 	good = s.selectSeries("istio_requests_total", map[string]string{"reporter": "destination", "destination_service": svc,
 		"response_code": "2xx", "pod": "!", "route": "!"}, false)

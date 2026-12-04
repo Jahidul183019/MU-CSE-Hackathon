@@ -122,6 +122,9 @@ func (s *server) replay(w http.ResponseWriter, r *http.Request, key string, rec 
 	var obj map[string]any
 	if json.Unmarshal(body, &obj) == nil && obj != nil {
 		obj["replayed"] = true
+		if _, ok := obj["replay"]; ok {
+			obj["replay"] = true // an ingest push answered from the key store is a replay too
+		}
 		if b, err := json.Marshal(obj); err == nil {
 			body = append(b, '\n')
 		}
