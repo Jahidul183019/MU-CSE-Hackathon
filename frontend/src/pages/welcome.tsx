@@ -11,8 +11,8 @@ import { DEMO_USERS, useSession } from '@/app/session'
 
 // Apple-style product page: a sticky product bar, a hero photograph, a highlights carousel,
 // a dark numbers section and one closing call to action. Light only, like the reference.
-const BLUE = 'bg-[#0071e3] text-white hover:bg-[#0077ed]'
-const pill = 'inline-flex items-center justify-center gap-1.5 rounded-full font-normal transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0071e3]'
+const BLUE = 'bg-[#0b3d2a] text-white hover:bg-[#145238]'
+const pill = 'inline-flex items-center justify-center gap-1.5 rounded-full font-normal transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1f7a4d]'
 const reveal: Variants = { hidden: { opacity: 0, y: 28 }, show: { opacity: 1, y: 0, transition: { duration: 0.8, ease: [0.22, 1, 0.36, 1] } } }
 const inView = { initial: 'hidden', whileInView: 'show', viewport: { once: true, margin: '0px 0px -80px 0px' }, variants: reveal } as const
 
@@ -54,7 +54,7 @@ export function WelcomePage() {
       {/* One sticky header, aligned to the hero photograph's edges */}
       <header className="sticky top-0 z-40 border-b border-[#d2d2d7]/70 bg-white/80 backdrop-blur-xl backdrop-saturate-150">
         <div className="mx-auto flex h-14 max-w-[1280px] items-center gap-6 px-4 sm:px-8">
-          <Link to="/" aria-label="CHA-BAGAN OPS AI home" className="flex shrink-0 items-center gap-2.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0071e3]">
+          <Link to="/" aria-label="CHA-BAGAN OPS AI home" className="flex shrink-0 items-center gap-2.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1f7a4d]">
             <Mark className="size-7" />
             <span className="text-[15px] font-semibold tracking-tight">CHA-BAGAN OPS AI</span>
           </Link>
@@ -94,7 +94,7 @@ export function WelcomePage() {
             </motion.h1>
             <motion.p
               {...inView}
-              className="mt-1 bg-gradient-to-r from-[#0b3d2a] via-[#2f7a4f] to-[#8cc29a] bg-clip-text pb-2 text-[clamp(3.2rem,9vw,7.5rem)] leading-[1.02] font-semibold tracking-[-0.035em] text-transparent"
+              className="mt-1 pb-2 text-[clamp(3.2rem,9vw,7.5rem)] leading-[1.02] font-semibold tracking-[-0.035em] text-[#0b3d2a]"
             >
               <span className="block">Find the change.</span>
               <span className="block">Fix it safely.</span>
@@ -205,7 +205,7 @@ export function WelcomePage() {
             <motion.p {...inView} className="text-[clamp(1.2rem,2.2vw,1.6rem)] font-semibold text-[#86868b]">
               Scenario A, first five minutes.
             </motion.p>
-            <motion.p {...inView} className="mt-2 bg-gradient-to-r from-[#8cc29a] via-[#f5d48a] to-[#ff8a5b] bg-clip-text text-[clamp(5rem,18vw,13rem)] leading-none font-semibold tracking-[-0.05em] text-transparent">
+            <motion.p {...inView} className="mt-2 text-[clamp(5rem,18vw,13rem)] leading-none font-semibold tracking-[-0.05em] text-white">
               142x
             </motion.p>
             <motion.p {...inView} className="mt-4 max-w-2xl text-[clamp(1.1rem,2vw,1.4rem)] leading-snug font-semibold text-[#86868b]">

@@ -21,7 +21,7 @@ export function IncidentsPage() {
 
   return (
     <>
-      <PageHeader title="Incidents" description="Every incident keeps its full history. Linking evidence never removes or re-timestamps an observation." />
+      <PageHeader title="Incidents" description="All incidents, newest first. History is append-only." />
       <Panel
         bodyClassName="p-0"
         title={`${rows.length} of ${q.data?.length ?? 0} incidents`}

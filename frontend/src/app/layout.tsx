@@ -32,7 +32,7 @@ const AUTONOMY: { value: AutonomyLevel; label: string; hint: string }[] = [
   { value: 'L3', label: 'L3 Act within guardrails', hint: 'Execute idempotent, reversible, allowlisted actions' },
 ]
 
-/** The tea leaf and signal trace share one asset with the browser favicon. */
+/** Two leaves and a bud, the tea plucking standard; the same asset is the browser favicon. */
 export function Mark({ className = 'size-7' }: { className?: string }) {
   return <img src="/favicon.svg" alt="" aria-hidden="true" width={32} height={32} className={className} />
 }
@@ -51,9 +51,12 @@ function Clock() {
 }
 
 function initials(name: string) {
+  // "Rahim (SRE on-call)" -> "R": the role in brackets is not part of the name.
   return name
-    .split(' ')
-    .map((w) => w[0])
+    .replace(/\(.*?\)/g, '')
+    .split(/\s+/)
+    .filter((w) => /^\p{L}/u.test(w))
+    .map((w) => w[0].toUpperCase())
     .join('')
     .slice(0, 2)
 }

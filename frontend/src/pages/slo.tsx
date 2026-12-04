@@ -92,7 +92,7 @@ export function SloPage() {
     <>
       <PageHeader
         title="SLO and policy"
-        description={live ? "Save the policy to recalculate the selected fixture on the live server." : "Edit the objective, budget window and exclusions to recompute the indicator."}
+        description="Edit the objective, budget window and exclusions. Saving recomputes the indicator."
         actions={
           <>
             <Button
@@ -115,7 +115,7 @@ export function SloPage() {
       {!canEdit ? <p className="mb-4 text-sm text-muted-foreground">Choose an SRE or platform engineer to save changes.</p> : null}
       <div className="grid gap-6 xl:grid-cols-2">
         <div className="min-w-0 space-y-6">
-          <Panel title={`Objective for ${draft.service}`} tag="R1" description={`Version ${q.data.version}, last changed by ${q.data.updatedBy} at ${bstDateTime(q.data.updatedAt)}`}>
+          <Panel title={`Objective for ${draft.service}`} description={q.data.updatedAt && q.data.updatedBy !== 'default' ? `Version ${q.data.version} · changed by ${q.data.updatedBy}, ${bstDateTime(q.data.updatedAt)}` : `Version ${q.data.version} · default policy`}>
             <div className="grid gap-5 sm:grid-cols-2">
               <div>
                 <Label htmlFor="objective" className="text-xs text-muted-foreground">
@@ -160,7 +160,7 @@ export function SloPage() {
             </div>
           </Panel>
 
-          <Panel title="Exclusion rules" description="Switch a rule off to see the indicator a naive dashboard would compute">
+          <Panel title="Exclusion rules" description="Turn a rule off to see the unfiltered indicator.">
             <ul className="divide-y">
               {draft.exclusions.map((e, i) => (
                 <li key={e.id} className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
@@ -178,7 +178,7 @@ export function SloPage() {
             </ul>
           </Panel>
 
-          <Panel title="Burn ladder" description="Fixed by the statement. All four tiers produce a visible, recorded decision.">
+          <Panel title="Burn ladder" description="Four fixed tiers. A tier fires only when both windows exceed its threshold.">
             <div className="overflow-x-auto"><table className="w-full text-sm">
               <thead>
                 <tr className="border-b bg-surface-raised text-left text-xs text-muted-foreground">
@@ -203,10 +203,10 @@ export function SloPage() {
               <Label className="text-xs text-muted-foreground">Windows longer than the fixture</Label>
               <ToggleGroup type="single" variant="outline" className="mt-1.5 flex-wrap" value={draft.burnPolicy} onValueChange={(v) => v && setDraft({ ...draft, burnPolicy: v as BurnPolicy })}>
                 <ToggleGroupItem value="assume_held" size="sm">
-                  Rate held (Appendix C)
+                  Rate held
                 </ToggleGroupItem>
                 <ToggleGroupItem value="clean_prior" size="sm">
-                  Clean prior (Section 17)
+                  Clean prior
                 </ToggleGroupItem>
               </ToggleGroup>
             </div>
@@ -247,7 +247,7 @@ export function SloPage() {
             ) : <LoadingRows rows={3} />}
           </Panel>
 
-          <Panel title="Safety policy" description="Read by the safety chain on every proposed action">
+          <Panel title="Safety policy" description="Applied to every proposed action.">
             <KeyValue
               items={[
                 ['Human change hold', `${draft.humanChangeHoldMinutes} minutes`],

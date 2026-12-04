@@ -10,7 +10,6 @@ export function Panel({
   children,
   className,
   bodyClassName,
-  tag,
   id,
 }: {
   title?: ReactNode
@@ -19,8 +18,6 @@ export function Panel({
   children: ReactNode
   className?: string
   bodyClassName?: string
-  /** Requirement or stage tag shown beside the title, for example "R1". */
-  tag?: string
   id?: string
 }) {
   return (
@@ -28,10 +25,7 @@ export function Panel({
       {(title || actions) && (
         <header className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              {title ? <h2 className="text-sm font-semibold">{title}</h2> : null}
-              {tag ? <span className="rounded-[4px] border px-1 font-mono text-[10px] leading-4 text-muted-foreground">{tag}</span> : null}
-            </div>
+            {title ? <h2 className="text-sm font-semibold">{title}</h2> : null}
             {description ? <p className="mt-0.5 text-[13px] text-muted-foreground">{description}</p> : null}
           </div>
           {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
@@ -78,7 +72,7 @@ export function PageHeader({ title, description, actions, eyebrow }: { title: Re
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b pb-5">
       <div className="min-w-0">
         {eyebrow ? <div className="mb-1 text-[13px] text-muted-foreground">{eyebrow}</div> : null}
-        <h1 className="font-display text-[clamp(2rem,3.6vw,3rem)] leading-[1.06] tracking-[-0.035em]">{title}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         {description ? <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
