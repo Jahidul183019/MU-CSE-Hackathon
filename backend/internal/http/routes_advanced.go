@@ -101,13 +101,31 @@ func (s *server) scenario(r *http.Request, id string) (*advanced.Scenario, int, 
 	return sc, 0, nil
 }
 
+// sliService is the service whose SLO an evaluation measures: the dataset's own service for
+// live:<id>, the statement's edge service for the seed scenarios.
+func (s *server) sliService(r *http.Request, id string) string {
+	if strings.HasPrefix(id, ingest.Prefix) && s.Advanced.Live != nil {
+		d, ok, err := s.Advanced.Live.Store.Dataset(r.Context(), strings.TrimPrefix(id, ingest.Prefix))
+		if err == nil && ok && d.Service != "" {
+			return d.Service
+		}
+	}
+	return DefaultService
+}
+
 func (s *server) analysis(r *http.Request, id string) (advanced.Analysis, error) {
 	sc, version, err := s.scenario(r, id)
 	if err != nil {
 		return advanced.Analysis{}, err
 	}
-	slo := s.advancedSLO(r, DefaultService)
-	key := fmt.Sprintf("%s|v%d|%d|%v", id, version, slo.Version, slo.Objective)
+	svc := s.sliService(r, id)
+	if strings.HasPrefix(id, ingest.Prefix) && !sc.HasSLI(svc) {
+		return advanced.Analysis{}, &domain.Error{Code: domain.CodeValidation, Message: "dataset " + id + " has no SLI series for " + svc,
+			Detail:  "push istio_requests_total reported by " + svc + "'s own sidecar (reporter=destination, destination_service=" + svc + "), or create the dataset with the service the data is about",
+			Context: map[string]any{"field": "service"}}
+	}
+	slo := s.advancedSLO(r, svc)
+	key := fmt.Sprintf("%s|%s|v%d|%d|%v", id, svc, version, slo.Version, slo.Objective)
 	s.Advanced.mu.Lock()
 	defer s.Advanced.mu.Unlock()
 	if s.Advanced.cache == nil {
@@ -198,6 +216,20 @@ func (s *server) getAdvanced(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// openIncidentFor finds a not-yet-resolved incident declared from this scenario and version.
+func (s *server) openIncidentFor(r *http.Request, id, version string) (domain.Incident, bool) {
+	page, err := s.Incidents.List(r.Context(), ports.IncidentFilter{Limit: 200})
+	if err != nil {
+		return domain.Incident{}, false
+	}
+	for _, inc := range page.Items {
+		if inc.ScenarioID == id && !inc.Status.Terminal() && inc.Labels["dataset_version"] == version {
+			return inc, true
+		}
+	}
+	return domain.Incident{}, false
+}
+
 // injectAdvanced declares an incident when the evaluation finds a measured problem and
 // records the evaluation in the append-only history. Loading is not detecting: a
 // scenario with nothing burning declares nothing.
@@ -231,10 +263,26 @@ func (s *server) injectAdvanced(w http.ResponseWriter, r *http.Request) {
 	if a.Verdict == advanced.VerdictInsufficient {
 		sev = domain.SeverityUnattributed
 	}
+	labels := map[string]string{"scenario": id, "verdict": a.Verdict, "mechanism": a.Mechanism, "part": "II"}
+	if strings.HasPrefix(id, ingest.Prefix) && s.Advanced.Live != nil {
+		// One incident per live dataset version: a second inject (new key) of the same data
+		// answers the open incident instead of declaring a duplicate.
+		labels["dataset_version"] = fmt.Sprint(s.Advanced.Live.Version(id))
+		if open, ok := s.openIncidentFor(r, id, labels["dataset_version"]); ok {
+			out["incident"] = open
+			out["reason"] = "an open incident already covers this dataset version; push new data to re-evaluate"
+			writeJSON(w, http.StatusOK, out)
+			return
+		}
+	}
+	service := a.Observation.Service
+	if service == "" {
+		service = DefaultService
+	}
 	title := fmt.Sprintf("%s: %s", strings.TrimPrefix(id, "variant:"), a.Scenario.Title)
-	inc, err := s.Incidents.Declare(r.Context(), ports.DeclareIncident{Title: title, Service: DefaultService, Severity: sev,
+	inc, err := s.Incidents.Declare(r.Context(), ports.DeclareIncident{Title: title, Service: service, Severity: sev,
 		Reason: a.SeverityReason, Source: domain.SourceDetector, ScenarioID: id, Summary: a.Summary,
-		Labels: map[string]string{"scenario": id, "verdict": a.Verdict, "mechanism": a.Mechanism, "part": "II"}, Actor: actor})
+		Labels: labels, Actor: actor})
 	if err != nil {
 		s.fail(w, r, err)
 		return
