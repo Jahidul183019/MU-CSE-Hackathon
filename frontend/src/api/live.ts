@@ -114,7 +114,8 @@ export interface AiCheck {
   }
 }
 
-const enc = encodeURIComponent
+// Keep the colon literal in scenario ids ("live:<id>"), as advanced.ts does: the API routes on it.
+const enc = (id: string) => encodeURIComponent(id).replace(/%3A/gi, ':')
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** Mutations honour 429 + Retry-After by resending with the SAME key (a replay, never a second copy). */
