@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CHA-BAGAN OPS AI: platform status</title>
+  <style>
+    :root { --tea: #0F3D2E; --leaf: #3FA66B; --saffron: #E8A33D; --burn: #E5484D; --ink: #1d2b26; --line: #d5e3da; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 "Segoe UI", Inter, system-ui, sans-serif; color: var(--ink); background: #f4f8f5; }
+    header { background: var(--tea); color: #fff; padding: 18px 28px; }
+    header h1 { margin: 0; font-size: 20px; letter-spacing: .5px; }
+    header p { margin: 4px 0 0; opacity: .8; font-size: 13px; }
+    main { max-width: 1080px; margin: 24px auto; padding: 0 20px; display: grid; gap: 18px; }
+    .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+    .card h2 { margin: 0 0 10px; font-size: 15px; color: var(--tea); }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+    .pill { display: inline-flex; gap: 6px; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 13px; border: 1px solid var(--line); }
+    .ok { color: #1f7a46; border-color: #bfe3cd; background: #eef8f2; }
+    .bad { color: #a32b2f; border-color: #f2c4c6; background: #fdf1f1; }
+    .warn { color: #8a5a10; border-color: #f2dcb6; background: #fdf6ea; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+    th { color: #5b6d64; font-weight: 600; }
+    code, .mono { font-family: "JetBrains Mono", Consolas, monospace; font-size: 12.5px; }
+    button { background: var(--leaf); color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; font-weight: 600; cursor: pointer; }
+    button:focus-visible { outline: 3px solid var(--saffron); outline-offset: 2px; }
+    #instances span { margin-right: 4px; }
+    footer { text-align: center; color: #6b7c73; font-size: 12px; margin: 24px 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>CHA-BAGAN OPS AI · platform status</h1>
+    <p>Placeholder page served by nginx until the React build is mounted (FRONTEND_DIST). Backend owner: M1.</p>
+  </header>
+  <main>
+    <section class="card" aria-labelledby="lb">
+      <h2 id="lb">Load balancer → API instances (R17)</h2>
+      <div class="row">
+        <button id="probe" type="button">Send 10 requests</button>
+        <span>Served by: <span id="instances" class="mono" aria-live="polite">–</span></span>
+      </div>
+      <p style="margin:10px 0 0;font-size:13px;color:#5b6d64">Stop one instance (<code>make failover-demo</code>) and probe again. Every request is still served, now by the other instance.</p>
+    </section>
+    <section class="card" aria-labelledby="ready">
+      <h2 id="ready">Readiness (<code>/api/readyz</code>)</h2>
+      <div id="checks" class="row" aria-live="polite">loading…</div>
+    </section>
+    <section class="card" aria-labelledby="inc">
+      <h2 id="inc">Incidents (<code>/api/incidents</code>)</h2>
+      <table>
+        <thead><tr><th>ID</th><th>Status</th><th>Severity</th><th>Service</th><th>Title</th><th>Version</th></tr></thead>
+        <tbody id="incidents"><tr><td colspan="6">loading…</td></tr></tbody>
+      </table>
+    </section>
+  </main>
+  <footer>API contract: <code>api/openapi.yaml</code> · Times stored in UTC, displayed in BST (UTC+6)</footer>
+  <script src="status.js"></script>
+</body>
+</html>

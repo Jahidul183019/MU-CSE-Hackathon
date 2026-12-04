@@ -7,3 +7,23 @@ tsdb-*/
 diagrams/node_modules/
 .DS_Store
 .env
+
+# ---- backend / platform (M1) ----
+.env.*
+!.env.example
+config/platform.yaml
+config/*.local.yaml
+backend/bin/
+backend/*.test
+backend/coverage.out
+backend/certs/*.crt
+backend/certs/*.pem
+*.exe
+
+# ---- frontend (M4) ----
+frontend/node_modules/
+frontend/dist/
+
+# ---- security tooling (M3) ----
+strix_runs/
+security/reports/raw/

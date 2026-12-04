@@ -1,0 +1,55 @@
+# golangci-lint v2 configuration (owner M1). Run: make lint-ci, or CI's backend workflow.
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: standard            # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - depguard                 # hexagonal boundary (statement Section 19)
+    - gosec                    # security smells
+    - bodyclose
+    - errorlint
+    - misspell
+    - revive
+  settings:
+    depguard:
+      rules:
+        core-is-pure:
+          list-mode: lax
+          files:
+            - "**/internal/core/**"
+            - "!$test"          # unit tests may wire in-memory adapters; test/arch guards the build
+          deny:
+            - pkg: "chabagan/internal/adapters"
+              desc: "the core must not import adapters; depend on a port in internal/core/ports"
+            - pkg: "chabagan/internal/http"
+              desc: "the core must not know about HTTP"
+            - pkg: "chabagan/internal/platform"
+              desc: "the core must not import platform wiring"
+            - pkg: "net/http"
+              desc: "HTTP belongs in internal/http"
+            - pkg: "database/sql"
+              desc: "SQL belongs in internal/adapters/store"
+            - pkg: "github.com/jackc"
+              desc: "Postgres belongs in internal/adapters/store/postgres"
+            - pkg: "github.com/go-chi"
+              desc: "routing belongs in internal/http"
+    gosec:
+      excludes:
+        - G115                 # int conversions are range-checked where it matters
+    revive:
+      rules:
+        - name: exported
+          disabled: true       # doc comments are encouraged, not enforced, during the hackathon
+  exclusions:
+    generated: lax
+    rules:
+      - path: _test\.go
+        linters: [gosec, errcheck]
+
+formatters:
+  enable:
+    - gofmt
