@@ -83,6 +83,37 @@ export interface Comparison {
   fields_compared: number
 }
 
+/** The LLM's independent reading of the dataset's logs, set beside the measured mechanism (routes_ingest.go aiReading). */
+export interface AiCheck {
+  agreement: 'agree' | 'disagree' | 'not_applicable' | 'unavailable'
+  expected_mode: string
+  reason: string
+  records_sent: number
+  reading?: {
+    decided_by: string
+    adapter?: string
+    model?: string
+    needs_review: boolean
+    review_reasons: string[] | null
+    model_attempts?: number
+    tokens_used?: number
+    cached?: boolean
+    timing?: { total_ms: number; model_ms?: number }
+    cross_check?: { flag_table_mode: string; agrees: boolean }
+    reading: {
+      failure_mode: string
+      call_outcome?: string
+      failing_caller?: string
+      constrained_callee?: string
+      evidence_ids: string[] | null
+      evidence_strength?: string
+      rationale: string
+      unknowns?: string[] | null
+      injection_suspected_ids?: string[] | null
+    }
+  }
+}
+
 const enc = encodeURIComponent
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -108,6 +139,7 @@ export const liveApi = {
     write<{ dataset: Dataset; created: boolean }>('/ingest/datasets', d, actor, `create-${d.id}-${d.service ?? ''}-${d.title ?? ''}`.slice(0, 190)),
   push: (id: string, kind: IngestKind, body: unknown, actor: Actor, key: string) => write<PushResult>(`/ingest/datasets/${enc(id)}/${kind}`, body, actor, key),
   predictions: async () => (await request<{ items: Prediction[] | null }>('GET', '/predictions')).items ?? [],
+  aiCheck: async (id: string) => (await request<{ ai: AiCheck }>('GET', `/advanced/scenarios/${enc(`live:${id}`)}?ai=true`)).ai,
   compare: (id: string, expect: string) => request<Comparison>('GET', `/ingest/datasets/${enc(id)}/compare?expect=${enc(expect)}`),
 }
 

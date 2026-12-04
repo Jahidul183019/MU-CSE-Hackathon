@@ -268,3 +268,41 @@ func asString(v any) string {
 	s, _ := v.(string)
 	return s
 }
+
+// One commit changed two connectionPool limits at the same instant (variant http2). Change
+// records arrive in any order and with any offset in real life; the top cause must be the
+// limit whose breaker measurably tripped (rq_active_overflow -> http2MaxRequests), whatever
+// the order. Found by the real-life-style Postman cases (postman/data, case v-http2).
+func TestSameCommitTwoLimitsAttributedByTheTrippedBreakerInAnyOrder(t *testing.T) {
+	want := seedSig(t, "variant:http2")
+	if !strings.Contains(want["top"], "http2MaxRequests") {
+		t.Fatalf("seed top cause should be http2MaxRequests (the tripped breaker), got %q", want["top"])
+	}
+	for _, order := range []string{"reversed", "rotated"} {
+		t.Run(order, func(t *testing.T) {
+			f := readFixture(t, "variant:http2")
+			n := len(f.Changes)
+			out := make([]map[string]any, n)
+			for i, c := range f.Changes {
+				j := n - 1 - i
+				if order == "rotated" {
+					j = (i + 3) % n
+				}
+				cp := map[string]any{}
+				for k, v := range c {
+					cp[k] = v
+				}
+				if i%2 == 0 { // the same instant written in UTC: a different string, the same time
+					if at, err := time.Parse(time.RFC3339, c["at"].(string)); err == nil {
+						cp["at"] = at.UTC().Format(time.RFC3339)
+					}
+				}
+				out[j] = cp
+			}
+			f.Changes = out
+			if d := diff(want, liveFrom(t, f, "same-commit-"+order)); len(d) > 0 {
+				t.Fatalf("arrival order or offset changed the result:\n  %s", strings.Join(d, "\n  "))
+			}
+		})
+	}
+}

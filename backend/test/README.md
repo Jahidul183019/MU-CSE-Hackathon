@@ -108,6 +108,8 @@ go test ./test/arch/                            # hexagon boundary
 | Live | Ingest API: push, analyze, compare MATCH/DIFF, inject; 422/403/404/oversize; AI cross-check agrees on I | `internal/http` `TestIngestPushAnalyzeCompare`, `TestIngestRejections`, `TestIngestAICrossCheckAgreesOnSeedI` |
 | Live | Corner cases found by probing the stack: unreadable batch refused before it can poison a dataset, trailing JSON, negative counters, timestamps outside 2000–2100, 7-day window cap, re-create conflict, empty dataset never "healthy" | `internal/http` `TestIngestCornerCases` |
 | Live | End to end on the running stack: 185 requests, 1,038 assertions (auth, boundaries, formats, idempotency race, size and rate limits) | `node postman/run_collection.mjs`, `python tools/send_live.py <id>` |
+| Live | A commit that changes two pool limits at once is attributed to the breaker that tripped, in any arrival order and offset | `test/ingest` `TestSameCommitTwoLimitsAttributedByTheTrippedBreakerInAnyOrder` |
+| Live | Real-life cases: all 19 seeds as an exporter sends them (labels, noise series, mixed time formats, shuffled, retried, injected text) MATCH 17/17; 12 stress cases differ only in the predicted field; the AI cross-check equals the seed's | `postman/CHA-BAGAN-live-cases` with `postman/data/live-cases.json` (31 iterations, 332 requests) |
 | §19 | The hexagon boundary holds | `test/arch` `TestCoreImportsOnlyStdlibAndCore` |
 
 Part I (R1–R6, R14–R17) is covered by `test/workflow`, the `internal/http` route tests and `scripts/acceptance_cp2.py`. The matrix for those is in `docs/TEST_PLAN.md`.
