@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	httpapi "chabagan/internal/http"
@@ -16,14 +15,16 @@ import (
 func wireCore(app *bootstrap.App) httpapi.Deps {
 	cfg := app.Cfg
 	return httpapi.Deps{
-		Incidents:     app.Incidents,
-		Idempotency:   app.Store.Idempotency(),
-		Auth:          httpapi.NewAuth(cfg.TokenSecret, cfg.Auth.TokenTTL, cfg.Auth.Users),
-		Metrics:       app.Metrics,
-		Log:           app.Log,
-		Instance:      cfg.Instance,
-		Version:       cfg.Version,
-		AllowedOrigin: strings.TrimRight(os.Getenv("FRONTEND_ORIGIN"), "/"),
+		Incidents:   app.Incidents,
+		Idempotency: app.Store.Idempotency(),
+		Auth:        httpapi.NewAuth(cfg.TokenSecret, cfg.Auth.TokenTTL, cfg.Auth.Users),
+		Metrics:     app.Metrics,
+		Log:         app.Log,
+		Instance:    cfg.Instance,
+		Version:     cfg.Version,
+		// Browser origins allowed cross-origin, e.g. the Vercel frontend. Empty = off.
+		// FRONTEND_ORIGIN (one origin) is still read so existing deployments keep working.
+		CORSOrigins: httpapi.ParseOrigins(os.Getenv("CORS_ALLOWED_ORIGINS") + "," + os.Getenv("FRONTEND_ORIGIN")),
 		Limits: httpapi.Limits{
 			MaxBodyBytes: cfg.HTTP.MaxBodyBytes, HandlerTimeout: cfg.HTTP.HandlerTimeout,
 			MutatingPerSecond: cfg.RateLimit.MutatingPerSecond, Burst: cfg.RateLimit.Burst,

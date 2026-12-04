@@ -26,9 +26,9 @@ services:
     plan: free
     dockerfilePath: ./deploy/railway/Dockerfile
     dockerContext: .
-    # seed (no-op when data exists), then the worker in the background, then the API as PID 1.
-    # Render keeps quote characters in dockerCommand, so the script must be one word: no quotes,
-    # no spaces, no $ (a quoted script failed with "not found", exit 127).
+    # seed (no-op when data exists), then the worker in the background, then the API.
+    # No quotes and no spaces in the script: Render keeps quote characters literally, so
+    # `sh -c "a; b"` became one command named "a; b" and exited 127.
     dockerCommand: /bin/sh -c /app/seed;/app/worker&/app/api
     healthCheckPath: /healthz
     envVars:
@@ -38,14 +38,23 @@ services:
         value: ":8080"
       - key: WORKER_METRICS_ADDR
         value: ":9101"
+      # Supabase project chabagan-ops-ai (org "MU CSE Hackathon 2026", Singapore), through the
+      # session pooler (IPv4, port 5432, sslmode=require). Pasted in the dashboard; never committed.
       - key: DATABASE_URL
-        fromDatabase:
-          name: chabagan-db
-          property: connectionString
+        sync: false
       - key: AUTH_TOKEN_SECRET
         generateValue: true
       - key: LOG_LEVEL
         value: info
+      # The Vercel frontend calls this API from the browser (cross-origin); see backend/internal/http/cors.go.
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://cha-bagan-ops-ai-teal.vercel.app
+      # Supabase's free session pooler allows 15 clients in total; keep this host small
+      # (api 3 + worker 2, x2 while a deploy overlaps the old instance = 10).
+      - key: DB_MAX_CONNS_API
+        value: "3"
+      - key: DB_MAX_CONNS_WORKER
+        value: "2"
       - key: APP_VERSION
         value: render-free
       - key: CONFIG_FILE

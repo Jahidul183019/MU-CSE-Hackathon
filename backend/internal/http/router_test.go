@@ -97,7 +97,7 @@ func (h *harness) declare() string {
 
 func TestCORSAllowsConfiguredFrontendOrigin(t *testing.T) {
 	const origin = "https://cha-bagan-ops-ai-teal.vercel.app"
-	h := newHarness(t, func(d *Deps) { d.AllowedOrigin = origin })
+	h := newHarness(t, func(d *Deps) { d.CORSOrigins = []string{origin} })
 	req, err := http.NewRequest(http.MethodOptions, h.srv.URL+"/api/incidents", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -119,7 +119,7 @@ func TestCORSAllowsConfiguredFrontendOrigin(t *testing.T) {
 }
 
 func TestCORSDoesNotAllowOtherOrigins(t *testing.T) {
-	h := newHarness(t, func(d *Deps) { d.AllowedOrigin = "https://cha-bagan-ops-ai-teal.vercel.app" })
+	h := newHarness(t, func(d *Deps) { d.CORSOrigins = []string{"https://cha-bagan-ops-ai-teal.vercel.app"} })
 	req, err := http.NewRequest(http.MethodOptions, h.srv.URL+"/api/incidents", nil)
 	if err != nil {
 		t.Fatal(err)

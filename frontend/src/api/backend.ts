@@ -9,6 +9,7 @@ export interface BackendObservation {
 
 export interface BackendLogReading {
   adapter: string
+  decided_by: 'ai' | 'rules'
   needs_review: boolean
   review_reasons: string[] | null
   reading: {
