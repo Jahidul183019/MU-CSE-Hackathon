@@ -42,6 +42,7 @@ func wireAgent(ctx context.Context, app *bootstrap.App) httpapi.AgentDeps {
 		rec, _ = recorded.Load("")
 	}
 
+	recordedAdapter = rec
 	an := &agent.Analyzer{
 		Fallbacks: []ports.Reasoning{rec, rules.New()},
 		Budget:    time.Duration(envInt("LLM_BUDGET_S", 20)) * time.Second,
@@ -113,6 +114,9 @@ func wireAgent(ctx context.Context, app *bootstrap.App) httpapi.AgentDeps {
 	}
 	return deps
 }
+
+// recordedAdapter is shared with wire_workflow.go (the adapter switch offers it).
+var recordedAdapter ports.Reasoning
 
 type liveAdapter struct {
 	r      ports.Reasoning

@@ -11,6 +11,8 @@ import (
 
 	"chabagan/internal/core/agent"
 	"chabagan/internal/core/detect"
+	"chabagan/internal/core/domain"
+	"chabagan/internal/core/evidence"
 )
 
 type indexFile struct {
@@ -43,10 +45,12 @@ type RemediationAttempt struct {
 }
 
 type Controller struct {
-	Name     string `json:"name"`
-	Path     string `json:"path"`
-	AutoSync bool   `json:"auto_sync"`
-	SelfHeal bool   `json:"self_heal"`
+	Name                string `json:"name"`
+	Path                string `json:"path"`
+	AutoSync            bool   `json:"auto_sync"`
+	SelfHeal            bool   `json:"self_heal"`
+	RevertWithinSeconds int    `json:"revert_within_seconds,omitempty"`
+	SyncWindowDeny      bool   `json:"sync_window_deny,omitempty"`
 }
 
 type compactFile struct {
@@ -57,10 +61,13 @@ type compactFile struct {
 	Window      detect.Window `json:"window"`
 	Evidence
 	Context struct {
-		Services           []detect.ServiceRef `json:"services"`
-		Controllers        []Controller        `json:"controllers"`
-		Pods               map[string][]string `json:"pods"`
-		RemediationAttempt *RemediationAttempt `json:"remediation_attempt"`
+		Services           []detect.ServiceRef  `json:"services"`
+		Controllers        []Controller         `json:"controllers"`
+		DecisionTime       string               `json:"decision_time"`
+		EmergencyPattern   string               `json:"declared_emergency_pattern"`
+		CanaryRoutes       []domain.CanaryRoute `json:"active_canary_routes"`
+		Pods               map[string][]string  `json:"pods"`
+		RemediationAttempt *RemediationAttempt  `json:"remediation_attempt"`
 	} `json:"context"`
 	Requests struct {
 		Columns []string `json:"columns"`
@@ -74,6 +81,7 @@ type Set struct {
 	Seed      int64
 	Scenarios []detect.Scenario
 	evidence  map[string]Evidence
+	bundles   map[string]evidence.Bundle
 }
 
 // Evidence returns the original evidence records for a loaded fixture.
@@ -104,26 +112,27 @@ func Load(dir string) (*Set, error) {
 	if err := json.Unmarshal(raw, &idx); err != nil {
 		return nil, fmt.Errorf("fixtures: index.json: %w", err)
 	}
-	set := &Set{Dir: dir, Seed: idx.Seed, evidence: make(map[string]Evidence)}
+	set := &Set{Dir: dir, Seed: idx.Seed, evidence: make(map[string]Evidence), bundles: make(map[string]evidence.Bundle)}
 	for _, e := range idx.Scenarios {
-		sc, evidence, err := loadOne(filepath.Join(dir, filepath.Base(e.File)), e.ID)
+		sc, ev, bundle, err := loadOne(filepath.Join(dir, filepath.Base(e.File)), e.ID)
 		if err != nil {
 			return nil, err
 		}
 		set.Scenarios = append(set.Scenarios, sc)
-		set.evidence[sc.ID] = evidence
+		set.evidence[sc.ID] = ev
+		set.bundles[sc.ID] = bundle
 	}
 	return set, nil
 }
 
-func loadOne(path, id string) (detect.Scenario, Evidence, error) {
+func loadOne(path, id string) (detect.Scenario, Evidence, evidence.Bundle, error) {
 	raw, err := os.ReadFile(path) //nolint:gosec // G304: a file named by the operator's index.json, base name only
 	if err != nil {
-		return detect.Scenario{}, Evidence{}, fmt.Errorf("fixtures: %w", err)
+		return detect.Scenario{}, Evidence{}, evidence.Bundle{}, fmt.Errorf("fixtures: %w", err)
 	}
 	var f compactFile
 	if err := json.Unmarshal(raw, &f); err != nil {
-		return detect.Scenario{}, Evidence{}, fmt.Errorf("fixtures: %s: %w", filepath.Base(path), err)
+		return detect.Scenario{}, Evidence{}, evidence.Bundle{}, fmt.Errorf("fixtures: %s: %w", filepath.Base(path), err)
 	}
 	col := map[string]int{}
 	for i, c := range f.Requests.Columns {
@@ -131,7 +140,7 @@ func loadOne(path, id string) (detect.Scenario, Evidence, error) {
 	}
 	for _, need := range []string{"timestamp", "route", "outcome", "attempt_number", "is_canary", "mesh_rejected"} {
 		if _, ok := col[need]; !ok {
-			return detect.Scenario{}, Evidence{}, fmt.Errorf("fixtures: %s: request_observations has no %q column", filepath.Base(path), need)
+			return detect.Scenario{}, Evidence{}, evidence.Bundle{}, fmt.Errorf("fixtures: %s: request_observations has no %q column", filepath.Base(path), need)
 		}
 	}
 	at := func(row []any, name string) any {
@@ -155,7 +164,7 @@ func loadOne(path, id string) (detect.Scenario, Evidence, error) {
 	f.Evidence.Controllers = f.Context.Controllers
 	f.Evidence.Pods = f.Context.Pods
 	f.Evidence.RemediationAttempt = f.Context.RemediationAttempt
-	return scenario, f.Evidence, err
+	return scenario, f.Evidence, toBundle(id, f), err
 }
 
 func num(v any) float64 {

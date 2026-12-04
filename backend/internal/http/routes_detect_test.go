@@ -109,8 +109,11 @@ func TestR1EndpointsComputeAndRecompute(t *testing.T) {
 func TestR1InjectPagesOnlyWhenATierFires(t *testing.T) {
 	h := detectHarness(t)
 	r := h.do("POST", "/api/scenarios/CANARY/inject", "sre-demo", "inj-1", "{}")
-	if r.status != http.StatusOK || r.body["incident"] != nil {
-		t.Fatalf("canary-only failures must not page: %d %v", r.status, r.body["decision"])
+	// Statement B: a canary-only failure is a scoped SEV-2 incident that does not page.
+	canary, _ := r.body["incident"].(map[string]any)
+	decision, _ := r.body["decision"].(map[string]any)
+	if r.status != http.StatusCreated || canary["severity"] != "SEV-2" || decision["pages"] != false {
+		t.Fatalf("canary-only failures must be SEV-2 without a page: %d %v", r.status, r.body["decision"])
 	}
 	routes, _ := r.body["routes"].(map[string]any)
 	charge, _ := routes["/v1/payments/charge"].(map[string]any)

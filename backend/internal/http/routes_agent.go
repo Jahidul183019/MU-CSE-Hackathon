@@ -33,8 +33,9 @@ func (s *server) mountAgent(api chi.Router) {
 	api.Get("/agent/kill-switch", s.fixtureKillSwitch)
 	api.Get("/agent/autonomy", s.fixtureAutonomy)
 	api.Get("/agent/runs/{incident}", s.fixtureTrajectory)
-	api.Get("/calibration", s.notYet("GET /calibration", "M3", "P1"))
-	api.Get("/incidents/{id}/review", s.notYet("GET /incidents/{id}/review", "M3", "P1"))
+	api.Get("/calibration", s.calibration)
+	api.Get("/adapters", s.listAdapters)
+	api.Get("/incidents/{id}/review", s.incidentReview)
 
 	m := s.mutating(api)
 	m.Post("/ai/log-reading", s.aiLogReading)
@@ -42,7 +43,7 @@ func (s *server) mountAgent(api chi.Router) {
 	m.Post("/agent/kill-switch", s.setFixtureKillSwitch)
 	m.Put("/agent/autonomy", s.setFixtureAutonomy)
 	m.Post("/agent/runs/{incident}", s.runFixtureAgent)
-	m.Put("/adapters/{port}", s.notYet("PUT /adapters/{port}", "M3", "checkpoint 2"))
+	m.Put("/adapters/{port}", s.putAdapter)
 }
 
 func (s *server) fixtureKillSwitch(w http.ResponseWriter, r *http.Request) {
@@ -77,6 +78,14 @@ func (s *server) setFixtureKillSwitch(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Agent.FixtureControl == nil {
 		s.fail(w, r, &domain.Error{Code: domain.CodeStoreUnavailable, Message: "Remediation control is unavailable"})
+		return
+	}
+	if s.Workflow.Service != nil && s.Workflow.Service.Control != nil {
+		if err := s.Workflow.Service.SetKillSwitch(r.Context(), actor, *body.On); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"on": *body.On})
 		return
 	}
 	if err := s.Agent.FixtureControl.SetFixtureActionsPaused(r.Context(), *body.On, actor.ID); err != nil {
