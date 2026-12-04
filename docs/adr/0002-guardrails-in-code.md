@@ -12,4 +12,4 @@
   - **Budget:** steps, tool calls, tokens, wall clock, identical plans, actions per hour.
 
   Every rejection is a recorded event naming its layer.
-- **Consequences:** the model can be swapped (Meta LLM, rules, fault) without changing safety. Prompts are advisory only.
+- **Consequences:** the model can be swapped (Claude Haiku, rules, fault) without changing safety. Prompts are advisory only.

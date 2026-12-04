@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -126,6 +127,14 @@ func Load() (Config, error) {
 	if v := os.Getenv("WORKER_METRICS_ADDR"); v != "" {
 		cfg.Worker.MetricsAddr = v
 	}
+	// Connection budgets per process. Hosted poolers cap clients (Supabase's free
+	// session pooler allows 15 in total), so each host can shrink the pool by env.
+	if err := envInt32("DB_MAX_CONNS_API", &cfg.Database.MaxConnsAPI); err != nil {
+		return cfg, err
+	}
+	if err := envInt32("DB_MAX_CONNS_WORKER", &cfg.Database.MaxConnsWorker); err != nil {
+		return cfg, err
+	}
 	cfg.TokenSecret = os.Getenv("AUTH_TOKEN_SECRET")
 	if cfg.TokenSecret == "" {
 		cfg.TokenSecret, cfg.InsecureDefaultSecret = DevTokenSecret, true
@@ -198,6 +207,20 @@ func resolveFile() (string, error) {
 		}
 	}
 	return "", errors.New("no config file: set CONFIG_FILE or create config/platform.yaml from config/platform.example.yaml")
+}
+
+// envInt32 overrides *dst with a positive integer from the environment, if set.
+func envInt32(k string, dst *int32) error {
+	v := strings.TrimSpace(os.Getenv(k))
+	if v == "" {
+		return nil
+	}
+	n, err := strconv.ParseInt(v, 10, 32)
+	if err != nil || n < 1 {
+		return fmt.Errorf("%s must be a positive integer, got %q", k, v)
+	}
+	*dst = int32(n)
+	return nil
 }
 
 func env(k, def string) string {

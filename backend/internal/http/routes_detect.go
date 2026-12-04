@@ -15,9 +15,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"chabagan/internal/adapters/telemetry/fixture"
+	"chabagan/internal/core/agent"
 	"chabagan/internal/core/detect"
 	"chabagan/internal/core/domain"
-	"chabagan/internal/core/ports"
 )
 
 // ScenarioSource gives the loaded fixture scenarios (fixture adapter today).
@@ -28,10 +29,14 @@ type ScenarioSource interface {
 
 // DetectDeps holds M2's services (detection engine, SLO config, fixture ingest, twin).
 type DetectDeps struct {
-	Scenarios ScenarioSource
-	SLO       detect.ConfigStore
-	LoadErr   error // why the scenarios are unavailable, if they are
-	Now       func() time.Time
+	Scenarios        ScenarioSource
+	FixtureEvidence  func(string) fixture.Evidence
+	InjectionLogs    []agent.LogRecord
+	InjectionChanges []agent.LogRecord
+	PlanFaults       []agent.PlanFault
+	SLO              detect.ConfigStore
+	LoadErr          error // why the scenarios are unavailable, if they are
+	Now              func() time.Time
 }
 
 // DefaultService is the edge-path service the SLO is defined on (statement §4).
@@ -47,8 +52,8 @@ func (s *server) mountDetect(api chi.Router) {
 	m := s.mutating(api)
 	m.Put("/slo/{service}", s.putSLO)
 	m.Post("/scenarios/{id}/inject", s.injectScenario)
-	m.Post("/incidents/{id}/attribution", s.notYet("POST /incidents/{id}/attribution", "M2 + M3", "checkpoint 2"))
-	m.Post("/twin/simulate", s.notYet("POST /twin/simulate", "M2", "P1"))
+	m.Post("/incidents/{id}/attribution", s.reviewFixtureAttribution)
+	m.Post("/twin/simulate", s.twinSimulate)
 }
 
 func (s *server) detectReady(w http.ResponseWriter, r *http.Request) bool {
@@ -127,6 +132,11 @@ func (s *server) getSLO(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) putSLO(w http.ResponseWriter, r *http.Request) {
+	actor := actorFrom(r.Context())
+	if err := domain.Authorize(actor, domain.PermConfigEdit); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if !s.detectReady(w, r) {
 		return
 	}
@@ -167,7 +177,6 @@ func (s *server) putSLO(w http.ResponseWriter, r *http.Request) {
 			Detail:  "reload and apply your edit again", Context: map[string]any{"current_version": current.Version}})
 		return
 	}
-	actor := actorFrom(r.Context())
 	cfg.UpdatedBy = actor.ID
 	saved, err := s.Detect.SLO.Put(r.Context(), cfg, expected)
 	if err != nil {
@@ -230,8 +239,14 @@ func (s *server) getObservations(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, domain.ErrNotFound("scenario", id))
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"indicator": detect.Compute(sc, cfg, s.now()),
-			"routes": detect.RouteCounts(sc, cfg), "config": cfg})
+		out := map[string]any{"indicator": detect.Compute(sc, cfg, s.now()),
+			"routes": detect.RouteCounts(sc, cfg), "config": cfg}
+		if s.Detect.FixtureEvidence != nil {
+			evidence := s.Detect.FixtureEvidence(sc.ID)
+			out["fixture_logs"] = evidence.Logs
+			out["fixture_evidence"] = evidence
+		}
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
 	var items []observationSummary
@@ -242,51 +257,4 @@ func (s *server) getObservations(w http.ResponseWriter, r *http.Request) {
 			SingleWindowBurn: ind.SingleWindowBurn, Pages: ind.Pages})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "config": cfg})
-}
-
-// injectScenario replays a scenario as an injected fault and runs detection on it.
-// Loading is not detecting: an incident is declared only when a burn tier fires.
-func (s *server) injectScenario(w http.ResponseWriter, r *http.Request) {
-	if !s.detectReady(w, r) {
-		return
-	}
-	id := chi.URLParam(r, "id")
-	sc, ok := s.Detect.Scenarios.Get(id)
-	if !ok {
-		s.fail(w, r, domain.ErrNotFound("scenario", id))
-		return
-	}
-	cfg, err := s.sloFor(r, DefaultService)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	ind := detect.Compute(sc, cfg, s.now())
-	reason := fmt.Sprintf("user-visible error rate %.2f%% (%d/%d) = %.1fx burn; no tier fired on both windows",
-		ind.VisibleErrorRate*100, ind.Requests.VisibleErrors, ind.Requests.Visible, ind.SingleWindowBurn)
-	for _, t := range ind.Tiers {
-		if t.Fires {
-			reason = fmt.Sprintf("tier %d fired: %.1fx over %s and %.1fx over %s, threshold %.1fx (%d/%d user-visible failures)",
-				t.Tier, t.Long.Burn, t.Long.Label, t.Short.Burn, t.Short.Label, t.Factor, ind.Requests.VisibleErrors, ind.Requests.Visible)
-			break
-		}
-	}
-	out := map[string]any{"scenario": sc.ID, "indicator": ind, "decision": map[string]any{"pages": ind.Pages, "reason": reason}}
-	if !ind.Pages {
-		writeJSON(w, http.StatusOK, out)
-		return
-	}
-	inc, err := s.Incidents.Declare(r.Context(), ports.DeclareIncident{
-		Title:   fmt.Sprintf("%s: %s error budget burning (%s)", sc.ID, cfg.Service, sc.Title),
-		Service: cfg.Service, Severity: domain.SeveritySEV1, Reason: reason, Source: domain.SourceDetector,
-		ScenarioID: sc.ID, Summary: reason, Labels: map[string]string{"scenario": sc.ID, "slo_version": fmt.Sprint(cfg.Version)},
-		Actor: actorFrom(r.Context()),
-	})
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	out["incident"] = inc
-	w.Header().Set("Location", "/api/incidents/"+string(inc.ID))
-	writeJSON(w, http.StatusCreated, out)
 }

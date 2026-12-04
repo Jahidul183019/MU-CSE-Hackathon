@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -11,9 +12,16 @@ import (
 	"time"
 
 	"chabagan/internal/adapters/clock"
+	"chabagan/internal/adapters/reasoning/rules"
+	"chabagan/internal/adapters/remediation/simcluster"
 	"chabagan/internal/adapters/store/memory"
+	"chabagan/internal/adapters/telemetry/fixture"
+	"chabagan/internal/core/agent"
 	"chabagan/internal/core/domain"
+	"chabagan/internal/core/evidence"
 	"chabagan/internal/core/incident"
+	"chabagan/internal/core/ports"
+	"chabagan/internal/core/workflow"
 	"chabagan/internal/platform/config"
 	"chabagan/internal/platform/idempotency"
 	"chabagan/internal/platform/obs"
@@ -42,6 +50,23 @@ func newHarness(t *testing.T, opts ...func(*Deps)) *harness {
 	}
 	for _, o := range opts {
 		o(&deps)
+	}
+	if deps.Agent.FixtureControl == nil {
+		deps.Agent.FixtureControl = st
+	}
+	if deps.Detect.Scenarios != nil && deps.Workflow.Service == nil {
+		var source evidence.Source = noEvidence{}
+		var seed int64
+		if set, ok := deps.Detect.Scenarios.(*fixture.Set); ok {
+			source, seed = set, set.Seed
+		}
+		wf := &workflow.Workflow{Incidents: svc, Evidence: source, Scenarios: deps.Detect.Scenarios, SLO: deps.Detect.SLO, Control: st,
+			Remediation: simcluster.New(simcluster.NewMemoryKV(), "simcluster"), Seed: seed,
+			Calibrator: &agent.Analyzer{Fallbacks: []ports.Reasoning{rules.New()}}}
+		if deps.Agent.Logs != nil {
+			wf.Logs = deps.Agent.Logs
+		}
+		deps.Workflow = WorkflowDeps{Service: wf, Remediation: "simcluster"}
 	}
 	h := NewRouter(deps)
 	hs := &harness{t: t, srv: httptest.NewServer(h), tokens: map[string]string{}}
@@ -90,6 +115,47 @@ func (h *harness) declare() string {
 		h.t.Fatalf("declare: %d %v", r.status, r.body)
 	}
 	return r.body["incident"].(map[string]any)["id"].(string)
+}
+
+func TestCORSAllowsConfiguredFrontendOrigin(t *testing.T) {
+	const origin = "https://cha-bagan-ops-ai-teal.vercel.app"
+	h := newHarness(t, func(d *Deps) { d.CORSOrigins = []string{origin} })
+	req, err := http.NewRequest(http.MethodOptions, h.srv.URL+"/api/incidents", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Origin", origin)
+	req.Header.Set("Access-Control-Request-Method", http.MethodPost)
+	req.Header.Set("Access-Control-Request-Headers", "authorization,content-type,idempotency-key")
+
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusNoContent ||
+		res.Header.Get("Access-Control-Allow-Origin") != origin ||
+		!strings.Contains(res.Header.Get("Access-Control-Allow-Headers"), "Authorization") {
+		t.Fatalf("unexpected CORS preflight: status=%d headers=%v", res.StatusCode, res.Header)
+	}
+}
+
+func TestCORSDoesNotAllowOtherOrigins(t *testing.T) {
+	h := newHarness(t, func(d *Deps) { d.CORSOrigins = []string{"https://cha-bagan-ops-ai-teal.vercel.app"} })
+	req, err := http.NewRequest(http.MethodOptions, h.srv.URL+"/api/incidents", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Origin", "https://attacker.example")
+
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.Header.Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("unexpectedly allowed origin: %q", res.Header.Get("Access-Control-Allow-Origin"))
+	}
 }
 
 func historyTypes(h *harness, id string) []string {
@@ -218,10 +284,18 @@ func TestETagGivesNotModified(t *testing.T) {
 	}
 }
 
-func TestContractStubsAnswer501(t *testing.T) {
+// noEvidence is an evidence source with no records (synthetic scenarios).
+type noEvidence struct{}
+
+func (noEvidence) Bundle(context.Context, string) (evidence.Bundle, bool) {
+	return evidence.Bundle{}, false
+}
+func (noEvidence) AllChanges(context.Context) []domain.ChangeEvent { return nil }
+
+func TestWorkflowEndpointsNeedTelemetry(t *testing.T) {
 	h := newHarness(t)
-	r := h.do("POST", "/api/twin/simulate", "sre-demo", "stub-1", "{}")
-	if r.status != http.StatusNotImplemented || r.body["error"] != "NOT_IMPLEMENTED" {
+	r := h.do("POST", "/api/twin/simulate", "sre-demo", "twin-1", `{"incident_id":"INC-1"}`)
+	if r.status != http.StatusServiceUnavailable || r.body["error"] != "STORE_UNAVAILABLE" {
 		t.Fatalf("got %d %v", r.status, r.body)
 	}
 }

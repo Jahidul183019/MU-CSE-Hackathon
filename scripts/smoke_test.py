@@ -152,7 +152,7 @@ def main() -> int:
         check("history records refusal, verification, resolution and reopen",
               all(t in types for t in ("closure_refused", "recovery_verified", "incident_resolved", "incident_reopened")), " > ".join(types))
 
-    print("\nAI log reading (Meta Model API, or recorded/rules fallback)")
+    print("\nAI log reading (Claude Haiku, or recorded/rules fallback)")
     logs = [
         {"id": "LOG-A1", "service": "payments-api", "response_flags": "UO", "reporter": "source",
          "upstream_cluster": "outbound|8080||ledger-service.payments.svc.cluster.local",
@@ -192,7 +192,9 @@ def main() -> int:
     else:
         check("SLO config readable", False, f"GET /api/slo {st}")
     st, _, inj = call(base, "POST", "/api/scenarios/B/inject", tokens["sre-demo"], {}, key=str(uuid.uuid4()))
-    check("injecting B (canary only) does not page", st == 200 and not inj.get("incident"), inj.get("decision", {}).get("reason", ""))
+    dec = inj.get("decision", {})
+    check("injecting B (canary only) does not page: SEV-2 scoped to the canary",
+          st == 201 and dec.get("pages") is False and (inj.get("incident") or {}).get("severity") == "SEV-2", dec.get("reason", ""))
 
     failed = [r for r in RESULTS if not r[1]]
     print(f"\n{len(RESULTS) - len(failed)}/{len(RESULTS)} checks passed")

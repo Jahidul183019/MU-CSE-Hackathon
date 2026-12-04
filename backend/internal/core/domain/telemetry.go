@@ -90,6 +90,7 @@ const (
 type ChangeEvent struct {
 	ID            string       `json:"id"`
 	Source        ChangeSource `json:"source"`
+	Repository    string       `json:"repository,omitempty"`
 	ObjectKind    string       `json:"object_kind"`
 	ObjectName    string       `json:"object_name"`
 	Namespace     string       `json:"namespace,omitempty"`

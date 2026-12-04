@@ -14,16 +14,21 @@ import (
 )
 
 type state struct {
-	seq           int64
-	incidents     map[domain.IncidentID]domain.Incident
-	history       []domain.HistoryEvent
-	outbox        []domain.OutboxMessage
-	verifications []domain.Verification
-	closures      []domain.Closure
+	fixtureActionsPaused bool
+	fixtureAutonomy      int
+	fixtureBudgetHour    string
+	fixtureBudgetUsed    int
+	seq                  int64
+	incidents            map[domain.IncidentID]domain.Incident
+	history              []domain.HistoryEvent
+	outbox               []domain.OutboxMessage
+	verifications        []domain.Verification
+	closures             []domain.Closure
 }
 
 func (s state) clone() state {
-	c := state{seq: s.seq, incidents: make(map[domain.IncidentID]domain.Incident, len(s.incidents))}
+	c := s
+	c.incidents = make(map[domain.IncidentID]domain.Incident, len(s.incidents))
 	for k, v := range s.incidents {
 		c.incidents[k] = v
 	}
@@ -44,7 +49,7 @@ var _ ports.AuditStore = (*Store)(nil)
 
 // New returns an empty store.
 func New() *Store {
-	return &Store{st: state{incidents: map[domain.IncidentID]domain.Incident{}}}
+	return &Store{st: state{incidents: map[domain.IncidentID]domain.Incident{}, fixtureAutonomy: 2}}
 }
 
 // WithinTx runs fn atomically. On error, every write is discarded.
@@ -140,6 +145,47 @@ func (s *Store) Outbox() []domain.OutboxMessage {
 }
 
 type tx struct{ st *state }
+
+func (t *tx) FixtureAutonomy(_ context.Context) (int, error) { return t.st.fixtureAutonomy, nil }
+func (t *tx) ConsumeFixtureRefresh(_ context.Context, now time.Time, limit int) (bool, error) {
+	hour := now.UTC().Format("2006-01-02T15")
+	if hour != t.st.fixtureBudgetHour {
+		t.st.fixtureBudgetHour, t.st.fixtureBudgetUsed = hour, 0
+	}
+	if t.st.fixtureBudgetUsed >= limit {
+		return false, nil
+	}
+	t.st.fixtureBudgetUsed++
+	return true, nil
+}
+func (s *Store) FixtureAutonomy(_ context.Context) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.st.fixtureAutonomy, nil
+}
+func (s *Store) SetFixtureAutonomy(_ context.Context, level int, _ string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.st.fixtureAutonomy = level
+	return nil
+}
+
+func (t *tx) FixtureActionsPaused(_ context.Context) (bool, error) {
+	return t.st.fixtureActionsPaused, nil
+}
+
+func (s *Store) FixtureActionsPaused(_ context.Context) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.st.fixtureActionsPaused, nil
+}
+
+func (s *Store) SetFixtureActionsPaused(_ context.Context, paused bool, _ string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.st.fixtureActionsPaused = paused
+	return nil
+}
 
 func (t *tx) NextIncidentSeq(context.Context) (int64, error) {
 	t.st.seq++

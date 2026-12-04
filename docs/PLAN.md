@@ -7,7 +7,7 @@
 |---|---|---|---|
 | **M1 Backend & Platform lead** | Go API, DB, infra | domain/ports contracts, lifecycle, safety chain, outbox/worker, remediation saga + Git PR + GitOps sim, `docker-compose` + **nginx + 2 instances**, migrations 0001-0099 | repo-setup, CI, ARCHITECTURE.md, ADRs |
 | **M2 Anomaly Detection & Data** | observe/correlate | fixture ingest, SLI/exclusions/burn ladder/budget, 72 h counters (R8), latency/merchant SLI, correlation queries + query rate limiter, blast radius & severity, rules-based attribution, **Pre-Flight Twin** simulator | SLO explanation for judges, RULES_OF_EVIDENCE.md |
-| **M3 AI Integration & Security** | agent/AI/security | Meta LLM adapter, prompts, agent loop + tools + trajectory, 5 guardrails, fault adapter (R), injection (Q), Learn/calibration/PIR, autonomy + kill switch | SECURITY.md, threat model, Strix/ARTEX/gosec scans |
+| **M3 AI Integration & Security** | agent/AI/security | Claude Haiku adapter, prompts, agent loop + tools + trajectory, 5 guardrails, fault adapter (R), injection (Q), Learn/calibration/PIR, autonomy + kill switch | SECURITY.md, threat model, Strix/ARTEX/gosec scans |
 | **M4 Frontend, QA & Presentation** | UI/UX, testing, slides | React app (all pages), nginx static deploy build, Playwright E2E, scenario A–R acceptance runs, demo script | phase slides (CP1, CP2, final, Top-15 pitch), README, STATUS.md, submission form check |
 
 QA is shared: each developer writes unit tests for their own packages. M4 owns the end-to-end and acceptance matrix, and runs it at every phase boundary.
@@ -52,7 +52,7 @@ gantt
   Variants (http2, waypoint, outlier), I/J/K/L :m2k, 2026-12-05 03:30, 150m
   Freeze - fixes + evidence doc   :m2l, 2026-12-05 06:00, 105m
   section M3 AI & Security
-  Meta LLM adapter hello-world + JSON schema + cache/breaker :m3a, 2026-12-04 12:00, 90m
+  Claude Haiku adapter hello-world + JSON schema + cache/breaker :m3a, 2026-12-04 12:00, 90m
   Agent loop + tools + trajectory skeleton :m3b, after m3a, 105m
   CP1 prep + demo                :m3c, 2026-12-04 15:15, 45m
   AI log->failure mode + commit intent + narrative (R2) :m3d, 2026-12-04 16:00, 120m
@@ -78,7 +78,7 @@ gantt
   README + final slides + freeze checklist :m4k, 2026-12-05 06:00, 105m
 ```
 **What we show at each checkpoint:**
-- **CP1, 16:00:** the plan PDF, the repo with commits from all four members, and R1 live through nginx (inject A/B/C/D → honest SLI, change the SLO to 99% and watch it recompute). Also a Meta LLM call reading a proxy log, and the agent skeleton.
+- **CP1, 16:00:** the plan PDF, the repo with commits from all four members, and R1 live through nginx (inject A/B/C/D → honest SLI, change the SLO to 99% and watch it recompute). Also a Claude Haiku call reading a proxy log, and the agent skeleton.
 - **CP2, 22:00:** the full chain A–H with approval, replay and closure; F/G refusals; Q/R guardrails; the agent trajectory.
 - **Final review, 08:00:** Part II scenarios, failover, security report, tests.
 

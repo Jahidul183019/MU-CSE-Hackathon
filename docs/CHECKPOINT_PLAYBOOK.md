@@ -32,7 +32,7 @@ Speaking rules:
 > it happens once, and we record both."
 >
 > **M4 (plan & progress, 35 s):** "Four people, four owned areas, a frozen API contract and CODEOWNERS, so there are no merge conflicts. Here's our Gantt to
-> code freeze. Done so far: repo with commits from all four of us, plan and SRS, the R1 engine working through nginx, and the Meta LLM reading a proxy log. By
+> code freeze. Done so far: repo with commits from all four of us, plan and SRS, the R1 engine working through nginx, and Claude Haiku reading a proxy log. By
 > CP2: the full chain on scenarios A to H with approvals and closure. Our unique feature is the **Pre-Flight Twin**: before acting, the sardar simulates the fix
 > and shows the owner what will happen."
 
@@ -52,11 +52,19 @@ _(M3's line uses the corrected reading: "…maxConnections 200 to 20, **and in t
 > injection, nothing happens because of it**, and the real cause is still found. [inject R] And these are five broken model outputs. Each one is rejected by a **named
 > guardrail**, and the budget stops the loop."
 >
-> **M1 (70 s):** [Plan tab] "The plan is ordered from least to most invasive. The safety checklist shows each guard. For A, the guards pass but the rollback needs
-> approval. [approve as Platform Engineer] It runs in the worker as a Git PR saga. [click Submit again] Same request twice: **replayed, one effect, two records**. [Verify] The
-> platform waited until the SLI actually recovered; only then can a human close it, and the budget used is recorded. [switch to F] Here a human made an EMERGENCY- change
-> 22 minutes ago, so the platform **refuses**, naming the person and the change age. [G] Here the GitOps controller self-heals that object, so we **refuse and escalate** with
-> the evidence of two controllers. [terminal: docker stop api-1] And I just killed one of our two API instances. The footer now says api-2, and everything still works."
+> **M1 (70 s):** [Incident → Attribution and remediation → Propose recovery plan] "This is the backend's ladder plan, ordered least to most invasive: retry, refresh,
+> circuit-break, roll back, escalate. Every step shows its idempotency class, reversibility, blast radius and the autonomy it needs, and [open Safety checklist] each guard's verdict.
+> The rollback is recommended but **held**: farhana changed that field 9 minutes ago. [switch to Platform Engineer → Approve roll back] [Run roll back (simulated)] The
+> rollback runs once, inside this API request, against our simulated cluster adapter, as a field-level set (200 back on maxConnections), recorded with before and after values.
+> [Replay same action] Same request, same idempotency key: **replayed, one effect, two records**. [Measure recovery] We don't type the outcome: the platform recomputes the
+> indicator, records **cause removed** (the overflow counter goes to 0) and **symptom resolved** (14.2% → 0%) separately, labelled simulated. Only then can a human close it,
+> and the platform computes the budget consumed: 4,260 failed requests. [switch to F] Here a human made an EMERGENCY- change 22 minutes ago, so the rollback is **proposed,
+> not executed**: it waits for approval, naming the person and the change age, and an automatic run is refused with RECENT_HUMAN_CHANGE. [G] Here the GitOps controller
+> self-heals that object, so we **refuse and escalate** with the evidence of two controllers. [terminal: docker stop api-1] And I just killed one of our two API instances.
+> The footer now says api-2, and everything still works."
+>
+> _Execution path, stated honestly if asked: remediation runs synchronously in the API handler through the `Remediation` port (simulated-cluster adapter, idempotent
+> declarative sets in Postgres). The worker-run Git PR saga (R11) is not built yet; the Git PR adapter only records a simulated field-level revert._
 >
 > **M4 (40 s):** [Gantt + board] "Planned versus actual: we're on plan for P0. Tonight: 72-hour SLOs with latency and per-merchant SLIs, four change sources, the Pre-Flight
 > Twin, and correction memory. Tests: [show `go test` summary] green. Commits from all four of us."
@@ -112,7 +120,7 @@ _(M3's line uses the corrected reading: "…maxConnections 200 to 20, **and in t
 9. *Two operators approve at once?* Optimistic version check: one wins, the other gets `CONCURRENT_UPDATE` with the current state (§7.1 C2).
 10. *How does it scale to 10× traffic?* The API and workers are stateless (scale N); the DB is the coordinator (`SKIP LOCKED`, unique keys); SLO maths runs on pre-aggregated tables; LLM and telemetry calls are budgeted and cached; we measured 1 vs 2 instances (§7.2).
 11. *What if the worker crashes mid-rollback?* The lease expires, another worker resumes from the last saga step, and the idempotency key prevents a second effect (§7.3).
-12. *What if the Meta API rate-limits you?* Client-side token bucket, respect `Retry-After`, breaker → rules fallback with a visible banner; demo mode serves cached answers (§7.5).
+12. *What if the Anthropic API rate-limits you?* Client-side token bucket, respect `Retry-After`, breaker → rules fallback with a visible banner; demo mode serves cached answers (§7.5).
 13. *Why Go and not Python?* One static binary per process, cheap goroutines for the agent and worker, interfaces map 1:1 to hexagonal ports, and fast SLO maths over 30k–86k rows.
 14. *Is the twin accurate?* It's a labelled first-order model; we show its prediction error against the real verification on the calibration page.
 
@@ -169,7 +177,7 @@ General rule for every checkpoint:
 | Problem understanding | The 3 decisions with the restaurant analogy; SLO in one picture; the 8-stage chain; R1–R17 + A–R coverage table | Relevance (5) |
 | Planning | **This plan PDF** (SRS, architecture, Gantt, roles, CODEOWNERS, git rules), the task board | Teamwork & time (10) |
 | Architecture | The hexagonal diagram, nginx + 2 Go instances + worker + Postgres running (`docker compose ps`), `X-Instance` header flipping | Quality (15) |
-| Initial development | **Live:** inject A and B → honest SLI with exclusion waterfall and two-window burn; change SLO 99.9 → 99% → recompute. **Meta LLM** reads a proxy log → failure mode (UO, pool overflow) | Functionality (20), AI (15) |
+| Initial development | **Live:** inject A and B → honest SLI with exclusion waterfall and two-window burn; change SLO 99.9 → 99% → recompute. **Claude Haiku** reads a proxy log → failure mode (UO, pool overflow) | Functionality (20), AI (15) |
 | UI direction | Overview + Observe panel in the tea-garden theme | UI/UX (15) |
 | Innovation teaser | The Pre-Flight Twin concept (mock chart) + Evidence Courtroom wireframe | Innovation (5) |
 | Team evidence | GitHub commit graph: commits from **all 4** members since 10:00 | Teamwork |

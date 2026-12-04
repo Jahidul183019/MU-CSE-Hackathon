@@ -337,27 +337,35 @@ paths:
                         human_only: { type: boolean }
                         via: { type: string, description: "Command that owns this move; empty = generic transition" }
 
-  # ---- In the contract, landing at checkpoint 2 (M1) ----
-  /incidents/{id}/plans:        { post: { tags: [incidents], summary: "Propose a recovery-ladder plan (M1, CP2)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
-  /incidents/{id}/approvals:    { post: { tags: [incidents], summary: "Approve / reject a held action (platform engineer) (M1, CP2)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
-  /incidents/{id}/actions:      { post: { tags: [incidents], summary: "Execute an action once via the outbox (M1, CP2)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
-  /incidents/{id}/takeover:     { post: { tags: [incidents], summary: "Human takes over; the agent stops on this incident (M1, CP2)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
-  /revisions:                   { get:  { tags: [incidents], summary: "Change events from git / gitops / k8s audit / flags (M1, CP2)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+  # ---- Phase 2 incident chain (core/workflow; thin HTTP handlers) ----
+  # Validation order on every command: fields -> identifiers -> idempotency -> authorisation/approval -> state.
+  # Distinct 409 codes: APPROVAL_MISSING, INVALID_TRANSITION, RECENT_HUMAN_CHANGE, CONTROLLER_CONFLICT, VERIFICATION_MISSING, CONCURRENT_UPDATE.
+  /incidents/{id}/plans:        { post: { tags: [incidents], summary: "Build the recovery-ladder plan; the safety chain decides AWAITING_APPROVAL | EXECUTING (L3) | ESCALATED (refusal). Body {expected_version}", responses: { "200": { $ref: "#/components/responses/Json" }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } } }
+  /incidents/{id}/plan:         { get:  { tags: [incidents], summary: "Latest plan (or a preview): every rung with idempotency class, reversibility, blast radius, guard results and twin predictions", responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } } }
+  /incidents/{id}/approvals:    { post: { tags: [incidents], summary: "Platform engineer approves / rejects / edits (sets[]) the exact action. Body {decision, action_id, note, sets?, expected_version}", responses: { "200": { $ref: "#/components/responses/Json" }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } } }
+  /incidents/{id}/actions:
+    get:  { tags: [incidents], summary: "Executions, replays, approvals, edits and refusals recorded for the incident", responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } }
+    post: { tags: [incidents], summary: "Execute an approved action once through the Remediation port (simcluster | gitpr). Idempotency-Key required; a replay returns the original outcome with replayed=true", parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ], responses: { "200": { $ref: "#/components/responses/Json" }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } }
+  /incidents/{id}/blast-radius: { get:  { tags: [incidents], summary: "R3: affected services, routes, journeys, visible vs internal error rate, retry amplification, severity with its reason", responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } } }
+  /incidents/{id}/takeover:     { post: { tags: [incidents], summary: "A human takes over; the agent stops acting on this incident. Body {note, expected_version?}", responses: { "200": { $ref: "#/components/responses/Json" }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } } }
+  /incidents/{id}/release:      { post: { tags: [incidents], summary: "Hand the incident back to the agent. Body {note, expected_version?}", responses: { "200": { $ref: "#/components/responses/Json" }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } } }
+  /revisions:                   { get:  { tags: [incidents], summary: "Configuration revisions (author, merger, message, commit, live time). Query: repository, path, object", responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } } }
+  /evidence/{id}:               { get:  { tags: [incidents], summary: "The raw evidence record (log, metric series, span, revision) behind an evidence chip", responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } } }
 
   # ---- M2 (detect) ----
-  /services:                    { get:  { tags: [detect], summary: "Service directory and dependency path", responses: { "501": { $ref: "#/components/responses/Error" } } } }
-  /slo:                         { get:  { tags: [detect], summary: "SLI / budget / burn for every edge-path service", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+  /services:                    { get:  { tags: [detect], summary: "Service directory and dependency path", responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } } }
+  /slo:                         { get:  { tags: [detect], summary: "SLI / budget / burn for every edge-path service", responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } } }
   /slo/{service}:
-    get: { tags: [detect], summary: "SLI with exclusion waterfall, budget, burn per tier", responses: { "501": { $ref: "#/components/responses/Error" } } }
-    put: { tags: [detect], summary: "Edit objective / window / ladder / exclusions; recompute from stored data", responses: { "501": { $ref: "#/components/responses/Error" } } }
-  /observations:                { get:  { tags: [detect], summary: "Deduplicated observations", responses: { "501": { $ref: "#/components/responses/Error" } } } }
-  /scenarios:                   { get:  { tags: [detect], summary: "Fixture scenarios A–R and variants", responses: { "501": { $ref: "#/components/responses/Error" } } } }
-  /scenarios/{id}/inject:       { post: { tags: [detect], summary: "Replay a scenario as an injected fault (loading is not detecting)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
-  /incidents/{id}/attribution:  { post: { tags: [detect], summary: "Attribute to object/field/change, or decline (NEEDS_REVIEW)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
-  /twin/simulate:               { post: { tags: [detect], summary: "Pre-Flight Twin: predicted SLI curve per candidate action", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+    get: { tags: [detect], summary: "SLI with exclusion waterfall, budget, burn per tier", responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } }
+    put: { tags: [detect], summary: "Edit objective / window / ladder / exclusions; recompute from stored data", responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } }
+  /observations:                { get:  { tags: [detect], summary: "Deduplicated observations", responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } } }
+  /scenarios:                   { get:  { tags: [detect], summary: "Fixture scenarios A–R and variants", responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } } }
+  /scenarios/{id}/inject:       { post: { tags: [detect], summary: "Replay a scenario as an injected fault and run detection: indicator, metric path, blast radius, severity (SEV-1 pages; canary/pod scope -> SEV-2, no page). 201 with the incident, 200 when nothing to declare", responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } } }
+  /incidents/{id}/attribution:  { post: { tags: [detect], summary: "AI log reading + corroboration -> object/field/old->new/commit with metric, log and span evidence and ruled-out alternatives, or a decline (NEEDS_REVIEW, UNATTRIBUTED). Body {decision: preview|confirmed|rejected|corrected, object?, field?, note, expected_version}", responses: { "200": { $ref: "#/components/responses/Json" }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } } }
+  /twin/simulate:               { post: { tags: [detect], summary: "Pre-Flight Twin (simulated): predicted error rate per action and controller revert/flap. Body {incident_id, action_id?}", responses: { "200": { $ref: "#/components/responses/Json" }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } } }
 
   # ---- M3 (agent) ----
-  /agent/runs/{incident}:       { get:  { tags: [agent], summary: "Agent trajectory (steps, tools, guardrail decisions)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+  /agent/runs/{incident}:       { get:  { tags: [agent], summary: "Agent trajectory (steps, tools, guardrail decisions)", responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } } }
   /ai/status:
     get:
       tags: [agent]
@@ -369,7 +377,7 @@ paths:
       tags: [agent]
       summary: "AI job 1: read proxy logs and name the mesh failure mode (advisory; changes no state)"
       description: >
-        The model (Meta Model API) reads untrusted log records and returns a schema-constrained answer. Code then checks it
+        Claude Haiku reads untrusted log records and returns a schema-constrained answer. Code then checks it
         (output, policy and evidence guardrails) and cross-checks it against the Envoy flag table. If the model is off,
         failing or rejected, recorded real answers and then the flag-table rules answer, with `fallback.reason` set.
       parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
@@ -383,10 +391,11 @@ paths:
         "422": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
-  /agent/kill-switch:           { post: { tags: [agent], summary: "Drop every incident to L0 within one step", responses: { "501": { $ref: "#/components/responses/Error" } } } }
-  /adapters/{port}:             { put:  { tags: [agent], summary: "Swap an adapter at runtime (e.g. Reasoning metallm → rules)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
-  /calibration:                 { get:  { tags: [agent], summary: "Measured precision, abstention, twin error", responses: { "501": { $ref: "#/components/responses/Error" } } } }
-  /incidents/{id}/review:       { get:  { tags: [agent], summary: "Post-incident review (Markdown)", responses: { "501": { $ref: "#/components/responses/Error" } } } }
+  /agent/kill-switch:           { post: { tags: [agent], summary: "Drop every incident to L0 within one step", responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } } }
+  /adapters:                    { get:  { tags: [agent], summary: "Active and available adapters per port (reasoning, remediation)", responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } } }
+  /adapters/{port}:             { put:  { tags: [agent], summary: "Swap the Reasoning adapter by configuration (live | recorded | rules | fault); human platform engineer only; recorded as config_changed. Body {adapter}", responses: { "200": { $ref: "#/components/responses/Json" }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } } }
+  /calibration:                 { get:  { tags: [agent], summary: "Measured attribution precision, correct-abstention rate and evidence-path validity over every loaded scenario, with config version and seed", responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } } }
+  /incidents/{id}/review:       { get:  { tags: [agent], summary: "Post-incident review drafted from the event stream (JSON; ?format=md for Markdown)", responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } } }
 
 components:
   securitySchemes:
@@ -401,6 +410,9 @@ components:
       schema: { type: string, maxLength: 200 }
     IfMatch: { name: If-Match, in: header, required: false, schema: { type: string, example: '"3"' }, description: "Expected incident version" }
   responses:
+    Json:
+      description: OK
+      content: { application/json: { schema: { type: object, additionalProperties: true } } }
     Error:
       description: Error (see the error code table)
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
@@ -465,7 +477,7 @@ components:
         records: { type: integer }
         reading: { $ref: "#/components/schemas/FailureModeReading" }
         decided_by: { type: string, enum: [ai, rules] }
-        adapter: { type: string, enum: [metallm, recorded, rules] }
+        adapter: { type: string, enum: [claude, recorded, rules] }
         model: { type: string }
         needs_review: { type: boolean }
         review_reasons: { type: array, items: { type: string } }

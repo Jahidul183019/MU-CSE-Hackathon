@@ -127,7 +127,32 @@ func (s *Service) Transition(ctx context.Context, cmd ports.TransitionIncident) 
 		if err := checkVersion(inc, cmd.ExpectedVersion); err != nil {
 			return err
 		}
-		rule, err := s.machine.Check(inc.Status, cmd.To, cmd.Via, cmd.Actor, cmd.Reason)
+		if inc.Source == domain.SourceDetector && inc.ScenarioID != "" && inc.Status == domain.StatusExecuting &&
+			cmd.To == domain.StatusVerifying && cmd.Via != lifecycle.ViaFixtureExecution {
+			return &domain.Error{Code: domain.CodeInvalidTransition, Message: "Run the approved fixture action to enter verification"}
+		}
+		if cmd.Via == lifecycle.ViaFixtureExecution {
+			paused, err := tx.FixtureActionsPaused(ctx)
+			if err != nil {
+				return err
+			}
+			if paused {
+				return &domain.Error{Code: domain.CodeForbidden, Message: "Remediation is paused by the kill switch"}
+			}
+		}
+		from := inc.Status
+		if cmd.Intermediate != "" {
+			initial, err := s.machine.Check(from, cmd.Intermediate, "", cmd.Actor, cmd.Reason)
+			if err != nil {
+				return err
+			}
+			inc, err = s.apply(ctx, tx, inc, initial, "", cmd.Reason, nil, cmd.Actor)
+			if err != nil {
+				return err
+			}
+			from = inc.Status
+		}
+		rule, err := s.machine.Check(from, cmd.To, cmd.Via, cmd.Actor, cmd.Reason)
 		if err != nil {
 			if de, ok := domain.AsError(err); ok && de.Code == domain.CodeInvalidTransition {
 				refusal = de

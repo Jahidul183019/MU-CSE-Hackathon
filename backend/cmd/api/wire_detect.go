@@ -28,6 +28,12 @@ func wireDetect(_ context.Context, app *bootstrap.App) httpapi.DetectDeps {
 		return deps
 	}
 	deps.Scenarios = set
+	deps.FixtureEvidence = set.Evidence
+	if logs, changes, faults, err := fixture.CheckpointInputs(dir); err == nil {
+		deps.InjectionLogs, deps.InjectionChanges, deps.PlanFaults = logs, changes, faults
+	} else {
+		app.Log.Warn("guardrail demo fixtures not loaded", "err", err)
+	}
 	app.Log.Info("detection fixtures loaded", "dir", dir, "scenarios", len(set.Scenarios), "seed", set.Seed,
 		"ms", time.Since(start).Milliseconds())
 	return deps

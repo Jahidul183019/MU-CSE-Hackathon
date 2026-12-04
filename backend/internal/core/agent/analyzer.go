@@ -44,7 +44,7 @@ type LogReading struct {
 	Records       int                `json:"records"`
 	Reading       FailureModeReading `json:"reading"`
 	DecidedBy     string             `json:"decided_by"` // ai | rules
-	Adapter       string             `json:"adapter"`    // metallm | recorded | rules
+	Adapter       string             `json:"adapter"`    // claude | recorded | rules
 	Model         string             `json:"model,omitempty"`
 	NeedsReview   bool               `json:"needs_review"`
 	ReviewReasons []string           `json:"review_reasons"`
@@ -152,8 +152,9 @@ func (a *Analyzer) ReadLogs(ctx context.Context, incidentID string, recs []LogRe
 		decided = a.attempt(pctx, a.Primary, req, ids, out, true)
 		cancel()
 	} else {
-		out.Fallback = &Fallback{From: "metallm", Reason: a.PrimaryOff,
-			Detail: map[string]string{"demo_mode": "DEMO_MODE=true: recorded answers, then the rules", "not_configured": "LLM_API_KEY is not set"}[a.PrimaryOff]}
+		out.Fallback = &Fallback{From: "live", Reason: a.PrimaryOff,
+			Detail: map[string]string{"demo_mode": "DEMO_MODE=true: recorded answers, then the rules",
+				"not_configured": "neither CLAUDE_API_KEY nor GEMINI_API_KEYS is set"}[a.PrimaryOff]}
 	}
 	for _, fb := range a.Fallbacks {
 		if decided {

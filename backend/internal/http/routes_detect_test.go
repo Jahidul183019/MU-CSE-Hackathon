@@ -109,8 +109,16 @@ func TestR1EndpointsComputeAndRecompute(t *testing.T) {
 func TestR1InjectPagesOnlyWhenATierFires(t *testing.T) {
 	h := detectHarness(t)
 	r := h.do("POST", "/api/scenarios/CANARY/inject", "sre-demo", "inj-1", "{}")
-	if r.status != http.StatusOK || r.body["incident"] != nil {
-		t.Fatalf("canary-only failures must not page: %d %v", r.status, r.body["decision"])
+	// Statement B: a canary-only failure is a scoped SEV-2 incident that does not page.
+	canary, _ := r.body["incident"].(map[string]any)
+	decision, _ := r.body["decision"].(map[string]any)
+	if r.status != http.StatusCreated || canary["severity"] != "SEV-2" || decision["pages"] != false {
+		t.Fatalf("canary-only failures must be SEV-2 without a page: %d %v", r.status, r.body["decision"])
+	}
+	routes, _ := r.body["routes"].(map[string]any)
+	charge, _ := routes["/v1/payments/charge"].(map[string]any)
+	if charge["rawErrors"] != float64(500) || charge["visibleErrors"] != float64(0) || charge["visible"] != float64(1000) {
+		t.Fatalf("expected route impact to separate canary failures from user-visible failures, got %v", charge)
 	}
 	r = h.do("POST", "/api/scenarios/BURN/inject", "sre-demo", "inj-2", "{}")
 	inc, _ := r.body["incident"].(map[string]any)
@@ -138,3 +146,14 @@ func TestR1ValidationNamesTheField(t *testing.T) {
 }
 
 func detectHarnessUnloaded(t *testing.T) *harness { return newHarness(t) }
+
+func TestR1AgentCannotEditPolicyOrInject(t *testing.T) {
+	h := detectHarness(t)
+	edit := h.do("PUT", "/api/slo/payments-api", "auto-agent", "agent-edit", "{}")
+	inject := h.do("POST", "/api/scenarios/BURN/inject", "auto-agent", "agent-inject", "{}")
+	for _, result := range []resp{edit, inject} {
+		if result.status != http.StatusForbidden || result.body["error"] != "FORBIDDEN" {
+			t.Fatalf("agent mutation must be forbidden: %d %v", result.status, result.body)
+		}
+	}
+}

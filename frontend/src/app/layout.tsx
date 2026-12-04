@@ -65,7 +65,7 @@ export function AppLayout() {
   const location = useLocation()
   const currentSection = NAV.find(({ to, end }) => matchPath({ path: to, end: end ?? false }, location.pathname))
   const open = incidents.data?.filter((i) => i.status !== 'RESOLVED').length ?? 0
-  const kill = useOpsMutation((on: boolean) => api.setKillSwitch(on, actor), (_, on) => (on ? 'Kill switch on: every incident dropped to L0' : 'Kill switch released'))
+  const kill = useOpsMutation((on: boolean) => api.setKillSwitch(on, actor), (_, on) => (on ? (api.mode === 'live' ? 'Simulated remediation paused' : 'Kill switch on: every incident dropped to L0') : 'Kill switch released'))
   const autonomy = useOpsMutation((l: AutonomyLevel) => api.setAutonomy(l, actor), (_, l) => `Autonomy set to ${l}`)
   const killOn = status.data?.killSwitch ?? false
   const level = killOn ? 'L0' : (status.data?.autonomy ?? 'L1')
@@ -152,6 +152,23 @@ export function AppLayout() {
               </>
             ) : null}
 
+            {api.mode === 'live' && status.data?.autonomy ? (
+              <label className="flex h-8 items-center gap-2 rounded-md border bg-card px-2 text-[13px]">
+                <span className="hidden lg:inline">Agent autonomy</span>
+                <select aria-label="Agent autonomy" className="bg-card font-medium" value={level}
+                  disabled={killOn || autonomy.isPending || (role !== 'sre' && role !== 'platform')}
+                  onChange={(e) => autonomy.mutate(e.target.value as AutonomyLevel)}>
+                  {AUTONOMY.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                </select>
+              </label>
+            ) : null}
+            {api.mode === 'live' && status.data?.killSwitch != null ? (
+              <label className={cn('flex h-8 items-center gap-2 rounded-md border px-2 text-[13px]', killOn ? 'border-critical/40 bg-critical-soft text-critical' : 'bg-card text-muted-foreground')}>
+                <OctagonX className="size-3.5" aria-hidden />
+                <span className="hidden md:inline">Kill switch</span>
+                <Switch checked={killOn} disabled={kill.isPending || (role !== 'sre' && role !== 'platform')} onCheckedChange={(v) => kill.mutate(v)} aria-label="Pause simulated remediation" />
+              </label>
+            ) : null}
             <label htmlFor="role" className="sr-only">
               Acting as
             </label>
@@ -246,7 +263,7 @@ export function AppLayout() {
         <div role="status" className="border-b border-critical/25 bg-critical-soft lg:col-start-2 lg:row-start-2">
           <p className="mx-auto flex max-w-[1280px] items-center gap-2 px-4 py-2 text-[13px] text-critical sm:px-6">
             <OctagonX className="size-4 shrink-0" aria-hidden />
-            Kill switch is on. The agent only observes and explains (L0); no action runs until a human releases it.
+            {api.mode === 'live' ? 'Kill switch is on. Simulated remediation is paused.' : 'Kill switch is on. The agent only observes and explains (L0); no action runs until a human releases it.'}
           </p>
         </div>
       ) : null}

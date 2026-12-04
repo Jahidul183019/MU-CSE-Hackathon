@@ -9,7 +9,7 @@
 #   - sleeps after 15 min idle → the first request takes ~50 s; open the URL before a demo
 #   - free Postgres expires after 30 days
 #
-# Region: Singapore, the closest to Bangladesh, where the Meta model was visible.
+# Region: Singapore, the closest to Bangladesh.
 
 databases:
   - name: chabagan-db
@@ -26,8 +26,10 @@ services:
     plan: free
     dockerfilePath: ./deploy/railway/Dockerfile
     dockerContext: .
-    # seed (no-op when data exists), then the worker in the background, then the API as PID 1
-    dockerCommand: /bin/sh -c "/app/seed; /app/worker & exec /app/api"
+    # seed (no-op when data exists), then the worker in the background, then the API.
+    # No quotes and no spaces in the script: Render keeps quote characters literally, so
+    # `sh -c "a; b"` became one command named "a; b" and exited 127.
+    dockerCommand: /bin/sh -c /app/seed;/app/worker&/app/api
     healthCheckPath: /healthz
     envVars:
       - key: PORT
@@ -36,31 +38,46 @@ services:
         value: ":8080"
       - key: WORKER_METRICS_ADDR
         value: ":9101"
+      # Supabase project chabagan-ops-ai (org "MU CSE Hackathon 2026", Singapore), through the
+      # session pooler (IPv4, port 5432, sslmode=require). Pasted in the dashboard; never committed.
       - key: DATABASE_URL
-        fromDatabase:
-          name: chabagan-db
-          property: connectionString
+        sync: false
       - key: AUTH_TOKEN_SECRET
         generateValue: true
       - key: LOG_LEVEL
         value: info
+      # The Vercel frontend calls this API from the browser (cross-origin); see backend/internal/http/cors.go.
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://cha-bagan-ops-ai-teal.vercel.app
+      # Supabase's free session pooler allows 15 clients in total; keep this host small
+      # (api 3 + worker 2, x2 while a deploy overlaps the old instance = 10).
+      - key: DB_MAX_CONNS_API
+        value: "3"
+      - key: DB_MAX_CONNS_WORKER
+        value: "2"
       - key: APP_VERSION
         value: render-free
       - key: CONFIG_FILE
         value: /app/config/platform.example.yaml
       - key: FIXTURES_DIR
         value: /app/fixtures/corrected
-      - key: LLM_BASE_URL
-        value: https://api.meta.ai/v1
-      - key: LLM_MODEL
-        value: muse-ember-1.0
-      - key: LLM_REASONING_EFFORT
-        value: minimal
+      - key: FRONTEND_ORIGIN
+        value: https://cha-bagan-ops-ai-teal.vercel.app
+      - key: CLAUDE_API_MODEL
+        value: claude-haiku-4-5-20251001
       - key: LLM_TIMEOUT_S
         value: "15"
       - key: LLM_BUDGET_S
         value: "20"
       - key: DEMO_MODE
         value: "false"
-      - key: LLM_API_KEY
-        sync: false                  # paste the Meta key in the dashboard; never commit it
+      - key: GEMINI_MODELS
+        value: gemini-3.5-flash-lite,gemini-3.5-flash,gemini-flash-lite-latest
+      - key: GEMINI_HEDGE_MS
+        value: "4000"
+      - key: AI_HEDGE_MS
+        value: "3000"
+      - key: CLAUDE_API_KEY
+        sync: false                  # set the Anthropic API key in the dashboard; never commit it
+      - key: GEMINI_API_KEYS
+        sync: false                  # comma-separated Gemini keys (deploy/render/set-env.sh); never commit them

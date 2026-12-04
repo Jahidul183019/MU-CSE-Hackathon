@@ -51,6 +51,7 @@ type ActionCommand struct {
 	Kind           ActionKind `json:"kind"`
 	Target         string     `json:"target"` // e.g. DestinationRule/ledger-service
 	Field          string     `json:"field,omitempty"`
+	FromValue      string     `json:"from_value,omitempty"`
 	ToValue        string     `json:"to_value,omitempty"`
 	DryRun         bool       `json:"dry_run"`
 	IdempotencyKey string     `json:"idempotency_key"`
@@ -115,7 +116,7 @@ type ReasoningRequest struct {
 // ReasoningResult is the raw, not yet validated, model output plus accounting.
 // Output guardrails validate it before anything uses it.
 type ReasoningResult struct {
-	Adapter    string          `json:"adapter"` // metallm | recorded | rules | fault
+	Adapter    string          `json:"adapter"` // claude | recorded | rules | fault
 	Model      string          `json:"model,omitempty"`
 	Output     json.RawMessage `json:"output"`
 	TokensUsed int             `json:"tokens_used"`

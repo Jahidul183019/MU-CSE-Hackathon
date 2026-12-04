@@ -33,7 +33,7 @@
 **Rules for using Strix and ARTEX:**
 - Scan **only our own app** (both tools are "authorized use only").
 - Strix mounts a local directory **writable**, so scan a **fresh clone copy**, never the working repo.
-- Point Strix's LLM at the Meta API in LiteLLM format: `STRIX_LLM=openai/<meta-model>`, with `LLM_API_BASE` and `LLM_API_KEY`. Cap spend with `--max-budget`.
+- Configure Strix to use Anthropic with its documented provider settings and a securely supplied API key. Cap spend with `--max-budget`.
 - Never vendor ARTEX code (AGPL); use it only as an external tool.
 - Record each tool and version in the README Credits.
 

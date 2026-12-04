@@ -78,8 +78,8 @@ test-integration: ## Postgres integration tests (concurrency, append-only, SKIP 
 	  $(GO_IMAGE) go test -count=1 -v ./internal/adapters/store/postgres/ && status=0 || status=$$?; \
 	docker rm -f chabagan-testpg >/dev/null; exit $$status
 
-test-ai-live: ## Live Meta Model API test (needs LLM_API_KEY in .env)
-	$(GO_RUN) --env-file .env $(GO_IMAGE) go test -count=1 -v -run TestLiveMetaModelAPI ./internal/adapters/reasoning/metallm/
+test-ai-live: ## Live Claude API test (needs CLAUDE_API_KEY in .env)
+	$(GO_RUN) --env-file .env $(GO_IMAGE) go test -count=1 -v -run TestLiveClaudeAPI ./internal/adapters/reasoning/claude/
 
 lint: ## gofmt check + go vet
 	$(GO_RUN) $(GO_IMAGE) sh -c 'test -z "$$(gofmt -l .)" || { gofmt -l .; exit 1; }; go vet ./...'

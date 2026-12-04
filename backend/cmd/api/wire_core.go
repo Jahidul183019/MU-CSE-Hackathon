@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	httpapi "chabagan/internal/http"
@@ -21,6 +22,9 @@ func wireCore(app *bootstrap.App) httpapi.Deps {
 		Log:         app.Log,
 		Instance:    cfg.Instance,
 		Version:     cfg.Version,
+		// Browser origins allowed cross-origin, e.g. the Vercel frontend. Empty = off.
+		// FRONTEND_ORIGIN (one origin) is still read so existing deployments keep working.
+		CORSOrigins: httpapi.ParseOrigins(os.Getenv("CORS_ALLOWED_ORIGINS") + "," + os.Getenv("FRONTEND_ORIGIN")),
 		Limits: httpapi.Limits{
 			MaxBodyBytes: cfg.HTTP.MaxBodyBytes, HandlerTimeout: cfg.HTTP.HandlerTimeout,
 			MutatingPerSecond: cfg.RateLimit.MutatingPerSecond, Burst: cfg.RateLimit.Burst,

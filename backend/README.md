@@ -43,7 +43,7 @@ The server decides (`domain/actor.go` permission matrix). The UI only hides butt
 | `internal/core/incident` | Application service: validation → authorization → state, with history + outbox in one transaction | M1 |
 | `internal/core/events` | Observer bus for domain events (`incident.*`) | M1 |
 | `internal/core/agent` | AI contracts, guardrails, flag-table rules, the log analyzer (pure Go) | M3 |
-| `internal/adapters/reasoning/{metallm,recorded,rules}` | Meta Model API, recorded answers (DEMO_MODE), deterministic rules | M3 |
+| `internal/adapters/reasoning/{claude,recorded,rules}` | Anthropic Claude Haiku, recorded answers (DEMO_MODE), deterministic rules | M3 |
 | `internal/adapters/store/postgres` | AuditStore, transactional outbox (`SKIP LOCKED` + lease + backoff), idempotency keys, leases, heartbeat, advisory-lock migrations | M1 |
 | `internal/adapters/store/memory` | In-memory AuditStore for unit tests | M1 |
 | `internal/http` | chi router, error contract, auth, rate limiting, idempotency, ETag; `routes_detect.go` (M2) and `routes_agent.go` (M3) are owned by those members | M1 / M2 / M3 |
@@ -101,22 +101,23 @@ failure mode, evidence and counter-evidence IDs, a rationale, unknowns, and the 
 shows the mode (`live` | `demo` | `rules_only`), model and breaker state, never the key.
 
 ```
-records ─► input guard (injection flagged) ─► Meta Model API (muse-ember-1.0, json_schema output)
+records ─► input guard (injection flagged) ─► Claude Haiku (Anthropic Messages API, JSON-schema output)
         ─► output guard (schema, evidence IDs exist, no self-authorization, no confidence %) ─► one repair if rejected
         ─► else recorded real answers (DEMO_MODE) ─► else Envoy flag-table rules
         ─► cross-check vs flag table: disagreement or insufficient evidence = needs_review
 ```
 - Measured: live p50 about 1.4 s, p95 about 2.3 s; cache hit about 20 ms; DEMO_MODE about 13 ms. See [`docs/AI_EVAL.md`](../docs/AI_EVAL.md).
 - `make ai-eval` (13 cases + latency report), `make ai-record` (refresh DEMO_MODE answers), `make test-ai-live`.
-- Key: `LLM_API_KEY` in `.env` (gitignored), read by the API containers only. The browser never sees it.
+- Keys: `CLAUDE_API_KEY` and `GEMINI_API_KEYS` (comma-separated) in `.env` (gitignored), read by the API containers only. The browser never sees them.
+- Latency hedge: Claude starts at once; the Gemini key pool joins after `AI_HEDGE_MS` (3000) or as soon as Claude fails, and the first valid answer wins. Inside the pool, keys rotate round-robin; a rate-limited or rejected key rests (provider's retry time, 6 h for an invalid key) and the next key is tried; a busy or slow model rests 2 min and the next model in `GEMINI_MODELS` starts (staggered by `GEMINI_HEDGE_MS`). Ported from the CivicTrust provider pool. `/api/ai/status` shows `live` (Claude) and `backup` (Gemini: key count, resting keys by index, answers per model; never a key).
 
 ## Configuration
 `config/platform.example.yaml` (committed). Copy it to `config/platform.yaml` (gitignored) to override.
 The environment wins over the file: `DATABASE_URL`, `INSTANCE_ID`, `HTTP_ADDR`, `AUTH_TOKEN_SECRET`, `LOG_LEVEL`, `APP_VERSION`, `WORKER_METRICS_ADDR`,
-`LLM_BASE_URL`, `LLM_MODEL`, `LLM_REASONING_EFFORT`, `LLM_API_KEY`, `LLM_TIMEOUT_S`, `LLM_BUDGET_S`, `DEMO_MODE`, `AI_RECORDINGS_FILE`.
+`CLAUDE_API_MODEL`, `CLAUDE_API_EFFORT`, `CLAUDE_API_KEY`, `GEMINI_API_KEYS`, `GEMINI_MODELS`, `GEMINI_HEDGE_MS`, `AI_HEDGE_MS`, `LLM_TIMEOUT_S`, `LLM_BUDGET_S`, `DEMO_MODE`, `AI_RECORDINGS_FILE`.
 See `/.env.example`.
 
 ## Credits
-Meta Model API (`muse-ember-1.0`, dev.meta.ai) for AI job 1 ·
+Anthropic Claude Haiku (`claude-haiku-4-5-20251001`) for AI job 1 ·
 chi (MIT) · pgx (MIT) · prometheus/client_golang (Apache-2.0) · golang-jwt (MIT) · golang.org/x/time (BSD-3) · yaml.v3 (MIT/Apache-2.0) ·
 PostgreSQL · nginx · Docker images `golang`, `alpine`, `postgres`, `nginx`, `golangci-lint`.

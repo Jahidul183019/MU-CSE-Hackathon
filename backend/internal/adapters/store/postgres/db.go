@@ -107,6 +107,61 @@ func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 
 type txn struct{ tx pgx.Tx }
 
+func (s *Store) FixtureAutonomy(ctx context.Context) (int, error) {
+	var level int
+	err := s.pool.QueryRow(ctx, "SELECT value::int FROM settings WHERE key = 'fixture_autonomy'").Scan(&level)
+	return level, classify(err)
+}
+
+func (s *Store) SetFixtureAutonomy(ctx context.Context, level int, actor string) error {
+	var stored int
+	err := s.pool.QueryRow(ctx, `UPDATE settings SET value=to_jsonb($1::int), version=version+1,
+		updated_by=$2, updated_at=now() WHERE key='fixture_autonomy' RETURNING value::int`, level, actor).Scan(&stored)
+	return classify(err)
+}
+
+func (t *txn) FixtureAutonomy(ctx context.Context) (int, error) {
+	var level int
+	err := t.tx.QueryRow(ctx, "SELECT value::int FROM settings WHERE key = 'fixture_autonomy' FOR SHARE").Scan(&level)
+	return level, classify(err)
+}
+
+func (t *txn) ConsumeFixtureRefresh(ctx context.Context, now time.Time, limit int) (bool, error) {
+	var used int
+	hour := now.UTC().Format("2006-01-02T15")
+	err := t.tx.QueryRow(ctx, `
+		UPDATE settings
+		SET value = jsonb_build_object('hour', $1::text, 'count',
+		    CASE WHEN value->>'hour' = $1 THEN (value->>'count')::int + 1 ELSE 1 END),
+		    version = version + 1, updated_at = now()
+		WHERE key = 'fixture_refresh_budget'
+		  AND (value->>'hour' <> $1 OR (value->>'count')::int < $2)
+		RETURNING (value->>'count')::int`, hour, limit).Scan(&used)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, classify(err)
+}
+
+func (s *Store) FixtureActionsPaused(ctx context.Context) (bool, error) {
+	var paused bool
+	err := s.pool.QueryRow(ctx, "SELECT value::boolean FROM settings WHERE key = 'kill_switch'").Scan(&paused)
+	return paused, classify(err)
+}
+
+func (s *Store) SetFixtureActionsPaused(ctx context.Context, paused bool, actor string) error {
+	var stored bool
+	err := s.pool.QueryRow(ctx, `UPDATE settings SET value=to_jsonb($1::boolean), version=version+1,
+		updated_by=$2, updated_at=now() WHERE key='kill_switch' RETURNING value::boolean`, paused, actor).Scan(&stored)
+	return classify(err)
+}
+
+func (t *txn) FixtureActionsPaused(ctx context.Context) (bool, error) {
+	var paused bool
+	err := t.tx.QueryRow(ctx, "SELECT value::boolean FROM settings WHERE key = 'kill_switch' FOR SHARE").Scan(&paused)
+	return paused, classify(err)
+}
+
 // classify turns driver errors into domain errors. Connectivity problems become
 // STORE_UNAVAILABLE, so remediation fails closed and the API answers 503, not 500.
 func classify(err error) error {
@@ -149,4 +204,26 @@ func fromJSON(b []byte) map[string]any {
 		return map[string]any{"_raw": string(b)}
 	}
 	return m
+}
+
+// GetSetting reads one setting's JSON value (simulated cluster state, active adapters).
+func (s *Store) GetSetting(ctx context.Context, key string) ([]byte, bool, error) {
+	var raw []byte
+	err := s.pool.QueryRow(ctx, "SELECT value::text FROM settings WHERE key = $1", key).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, classify(err)
+	}
+	return raw, true, nil
+}
+
+// PutSetting upserts one setting's JSON value.
+func (s *Store) PutSetting(ctx context.Context, key string, value []byte, by string) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO settings (key, value, version, updated_by, updated_at)
+		VALUES ($1, $2::jsonb, 1, $3, now())
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, version = settings.version + 1,
+		    updated_by = EXCLUDED.updated_by, updated_at = now()`, key, string(value), by)
+	return classify(err)
 }
