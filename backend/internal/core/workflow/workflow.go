@@ -235,7 +235,7 @@ func latest[T any](events []domain.HistoryEvent, kind domain.EventType, field st
 type AttributeCmd struct {
 	IncidentID domain.IncidentID
 	Version    int
-	Decision   string // confirmed | rejected | corrected
+	Decision   string // preview | confirmed | rejected | corrected
 	Note       string
 	Object     string // corrected: Kind/name
 	Field      string // corrected: the field
@@ -267,9 +267,9 @@ func (w *Workflow) Attribute(ctx context.Context, cmd AttributeCmd) (domain.Inci
 		inc, err := w.transition(ctx, l, intermediate, domain.StatusNeedsReview, "", domain.EventCauseDeclined, note,
 			map[string]any{"declined_by": "human"}, cmd.Actor)
 		return inc, map[string]any{"declined_by": "human"}, err
-	case "confirmed", "corrected":
+	case "preview", "confirmed", "corrected":
 	default:
-		return l.inc, nil, domain.ErrValidation("decision", "confirm the candidate, correct it, or reject it with a note")
+		return l.inc, nil, domain.ErrValidation("decision", "preview, confirm, correct, or reject the candidate")
 	}
 	if w.Logs == nil {
 		return l.inc, nil, &domain.Error{Code: domain.CodeAIUnavailable, Message: "the log analyzer is unavailable",
@@ -280,6 +280,9 @@ func (w *Workflow) Attribute(ctx context.Context, cmd AttributeCmd) (domain.Inci
 		return l.inc, nil, err
 	}
 	res := attribution.Attribute(l.bundle, *reading)
+	if cmd.Decision == "preview" {
+		return l.inc, map[string]any{"cause": res.Cause, "decline": res.Decline, "log_analysis": reading}, nil
+	}
 
 	if cmd.Decision == "corrected" {
 		if cmd.Object == "" || cmd.Field == "" || note == "" {

@@ -99,7 +99,7 @@ func (s *server) injectScenario(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, out)
 }
 
-// POST /incidents/{id}/attribution  {decision: confirmed|rejected|corrected}
+// POST /incidents/{id}/attribution  {decision: preview|confirmed|rejected|corrected}
 func (s *server) reviewFixtureAttribution(w http.ResponseWriter, r *http.Request) {
 	req, ok := s.readWorkflow(w, r)
 	if !ok {

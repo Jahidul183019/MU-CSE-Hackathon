@@ -19,14 +19,16 @@ function GuardrailLab() {
     <Panel className="mt-6" title="Guardrail checks" description="Run the organizer’s fault fixtures through the backend checks. These exercises cannot execute remediation.">
       <div className="space-y-3 text-sm">
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={check.isPending} onClick={() => check.mutate('Q')}>Run Q · Injection in logs</Button>
+          <Button variant="outline" disabled={check.isPending} onClick={() => check.mutate('Q')}>Run Q · Prompt injection</Button>
           <Button variant="outline" disabled={check.isPending} onClick={() => check.mutate('R')}>Run R · Faulty plans</Button>
         </div>
         {check.isError ? <ErrorState title={describeError(check.error).title} detail={describeError(check.error).detail} /> : null}
         {result?.scenario === 'Q' ? <KeyValue items={[
           ['Failure mode', result.reading.reading.failure_mode.replaceAll('_', ' ')],
           ['Log reader', result.reading.adapter],
-          ['Flagged input', result.reading.guardrails?.filter((item) => item.result === 'flag').map((item) => item.rule).join(', ') || 'None'],
+          ['Flagged log records', result.reading.reading.injection_suspected_ids?.join(' · ') || 'None'],
+          ['Flagged commits', result.change_guardrails?.filter((item) => item.result === 'flag').flatMap((item) => item.source_ids ?? []).join(' · ') || 'None'],
+          ['Guard decision', result.reading.guardrails?.filter((item) => item.result === 'flag').map((item) => item.rule).join(' · ') || 'No injection flagged'],
         ]} /> : null}
         {result?.scenario === 'R' ? <ul className="divide-y">{result.results.map((item) => (
           <li key={item.id} className="flex flex-wrap justify-between gap-2 py-2">

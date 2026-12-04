@@ -29,13 +29,14 @@ type ScenarioSource interface {
 
 // DetectDeps holds M2's services (detection engine, SLO config, fixture ingest, twin).
 type DetectDeps struct {
-	Scenarios       ScenarioSource
-	FixtureEvidence func(string) fixture.Evidence
-	InjectionLogs   []agent.LogRecord
-	PlanFaults      []agent.PlanFault
-	SLO             detect.ConfigStore
-	LoadErr         error // why the scenarios are unavailable, if they are
-	Now             func() time.Time
+	Scenarios        ScenarioSource
+	FixtureEvidence  func(string) fixture.Evidence
+	InjectionLogs    []agent.LogRecord
+	InjectionChanges []agent.LogRecord
+	PlanFaults       []agent.PlanFault
+	SLO              detect.ConfigStore
+	LoadErr          error // why the scenarios are unavailable, if they are
+	Now              func() time.Time
 }
 
 // DefaultService is the edge-path service the SLO is defined on (statement §4).
