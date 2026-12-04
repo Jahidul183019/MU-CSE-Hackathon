@@ -23,7 +23,7 @@ VITE_API_PROXY=http://localhost:8001 npm run dev   # proxy to one API instance d
 
 The header always says which one is in use ("Preview: organiser fixtures" or "Live API · api-1").
 
-Live mode supports platform readiness, incident listing and detail, per-incident history, verification, and closure against backend commit `cfe19f0`. Recovery writes use the selected backend demo account via `/api/auth/login`, a bearer token, an idempotency key, and the displayed incident version. Scenario injection, telemetry, SLO editing, approvals, actions, and agent controls are currently fixture-preview workflows.
+Live mode supports platform readiness, incident listing and detail, per-incident history, verification, and closure. Scenario Lab replays baseline fixtures through the Go detector and displays a result even when no incident is created. The SLO editor saves the versioned policy and shows the server-recomputed result. On a fixture incident, the proxy log reader displays the model, recorded-answer, or rules provenance and links the result to the source log IDs. Writes use the selected backend demo account, bearer authentication, and idempotency keys. Configuration-change attribution, approvals, remediation execution, and agent controls remain fixture-preview workflows.
 
 ## Checks
 
@@ -41,8 +41,8 @@ npm run preview-data # rebuild src/api/preview/fixtures.generated.json from fixt
 |---|---|---|
 | `/` | Open incidents, the one that needs attention, and how the platform decides | R1-R6 |
 | `/incidents/:id` | Observe, Attribute, Decide and act, Verify and close, Agent trajectory, History | R1-R6 |
-| `/lab` | Inject scenarios A-H; reset the demo state | R1-R6 |
-| `/slo` | Objective, window, exclusions, ladder and burn policy; saving recomputes every incident | R1 |
+| `/lab` | Replay scenarios A-H; reset fixture state in preview mode | R1 live; R1-R6 preview |
+| `/slo` | Objective, window, exclusions and burn policy; saving recalculates the selected observation | R1 |
 | `/audit` | Every decision, refusal, replay and correction with its principal | R4, R6 |
 
 ## How it is built

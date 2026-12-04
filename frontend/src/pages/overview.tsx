@@ -140,9 +140,9 @@ export function OverviewPage() {
           <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>
           <p className="mt-1 text-sm text-muted-foreground">Kolapata Pay <span aria-hidden>·</span> <span className="font-mono text-xs">payments-api</span></p>
         </div>
-        {live ? null : <Button asChild variant="outline">
+        <Button asChild variant="outline">
           <Link to="/lab"><Plus /> Inject scenario</Link>
-        </Button>}
+        </Button>
       </header>
 
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">

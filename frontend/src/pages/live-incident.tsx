@@ -2,10 +2,12 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import type { BackendIncidentView } from '@/api/backend'
 import type { PlatformApi } from '@/api/client'
-import { useAudit, useOpsMutation } from '@/app/queries'
+import type { LogLine } from '@/api/types'
+import { useAudit, useBackendObservation, useOpsMutation } from '@/app/queries'
 import { useSession } from '@/app/session'
-import { SeverityBadge, StatusBadge } from '@/components/ops/badges'
+import { Pill, SeverityBadge, StatusBadge } from '@/components/ops/badges'
 import { ErrorState, KeyValue, LoadingRows, PageHeader, Panel } from '@/components/ops/panel'
+import { LiveObservation } from '@/components/ops/live-observation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -13,6 +15,60 @@ import { describeError } from '@/api/errors'
 import { bstDateTime, pct } from '@/lib/format'
 
 type Backend = NonNullable<PlatformApi['backend']>
+
+function LogAnalysis({ incident, backend, logs }: { incident: string; backend: Backend; logs: LogLine[] }) {
+  const { actor } = useSession()
+  const analyze = useOpsMutation(() => backend.readLogs(incident, logs, actor))
+  const result = analyze.data
+  const reading = result?.reading
+  const evidence = new Set(reading?.evidence_ids ?? [])
+  const counterEvidence = new Set(reading?.counter_evidence_ids ?? [])
+  const source = result?.adapter === 'metallm' ? 'Live model' : result?.adapter === 'recorded' ? 'Recorded model answer' : 'Rules'
+
+  return (
+    <Panel title="Proxy log analysis" description="Advisory reading of the backend fixture logs. This analysis does not change incident state."
+      actions={<Button size="sm" onClick={() => analyze.mutate(undefined)} disabled={analyze.isPending}>{analyze.isPending ? 'Analyzing…' : 'Analyze proxy logs'}</Button>}>
+      <div className="space-y-4">
+        {analyze.isError ? <ErrorState title={describeError(analyze.error).title} detail={describeError(analyze.error).detail} /> : null}
+        {result && reading ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Pill>{source}</Pill>
+              {result.needs_review ? <Pill tone="warning">Needs human review</Pill> : null}
+            </div>
+            <KeyValue items={[
+              ['Failure mode', reading.failure_mode.replaceAll('_', ' ')],
+              ['Failing caller', reading.failing_caller || 'Unknown'],
+              ['Constrained callee', reading.constrained_callee || 'Unknown'],
+              ['Reason', reading.rationale],
+            ]} />
+            {result.fallback ? <p className="text-sm text-muted-foreground">Fallback reason: {result.fallback.reason.replaceAll('_', ' ')}.</p> : null}
+            {result.review_reasons?.length ? <ul className="list-disc pl-5 text-sm">{result.review_reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul> : null}
+            {result.guardrails?.some((guard) => guard.result !== 'pass') ? (
+              <ul className="list-disc pl-5 text-sm">
+                {result.guardrails.filter((guard) => guard.result !== 'pass').map((guard, i) => (
+                  <li key={`${guard.rule}-${i}`}>{guard.rule}: {guard.result}{guard.detail ? ` · ${guard.detail}` : ''}</li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
+        <div className="space-y-2">
+          {logs.map((log) => (
+            <details key={log.id} className="rounded-md border px-3 py-2 text-sm">
+              <summary className="cursor-pointer break-words">
+                <span className="font-mono">{log.id}</span> · {log.service}
+                {log.response_flags && log.response_flags !== '-' ? ` · ${log.response_flags}` : ''}
+                {evidence.has(log.id) ? ' · Supporting evidence' : counterEvidence.has(log.id) ? ' · Counterevidence' : ''}
+              </summary>
+              <pre className="mt-2 whitespace-pre-wrap break-all text-xs text-muted-foreground">{log.message}</pre>
+            </details>
+          ))}
+        </div>
+      </div>
+    </Panel>
+  )
+}
 
 function Lifecycle({ view, backend }: { view: BackendIncidentView; backend: Backend }) {
   const { actor } = useSession()
@@ -101,6 +157,7 @@ function Lifecycle({ view, backend }: { view: BackendIncidentView; backend: Back
 export function LiveIncidentPage({ id, backend }: { id: string; backend: Backend }) {
   const detail = useQuery({ queryKey: ['live-incident', id], queryFn: () => backend.incident(id), refetchInterval: 2000 })
   const history = useAudit(id)
+  const observation = useBackendObservation(detail.data?.incident.scenario_id)
 
   if (detail.isError) {
     const error = describeError(detail.error)
@@ -124,8 +181,12 @@ export function LiveIncidentPage({ id, backend }: { id: string; backend: Backend
             ...(incident.review_reason ? [['Review reason', incident.review_reason] as [string, string]] : []),
             ...(incident.escalation_reason ? [['Escalation reason', incident.escalation_reason] as [string, string]] : []),
           ]} />
-          <p className="mt-3 text-sm text-muted-foreground">The current backend does not expose telemetry, attribution, or remediation plans for this record.</p>
+          <p className="mt-3 text-sm text-muted-foreground">Configuration-change attribution and remediation plans are pending backend support.</p>
         </Panel>
+        {observation.isError ? <ErrorState title={describeError(observation.error).title} /> : observation.data ? (
+          <LiveObservation indicator={observation.data.indicator} title="Scenario observation under current policy" />
+        ) : observation.isLoading ? <LoadingRows rows={3} /> : null}
+        {observation.data?.fixture_logs?.length ? <LogAnalysis incident={id} backend={backend} logs={observation.data.fixture_logs} /> : null}
         <Lifecycle key={incident.id} view={detail.data} backend={backend} />
         <Panel title="Decision history" bodyClassName="p-0">
           {history.isError ? <div className="p-4"><ErrorState title={describeError(history.error).title} /></div> : history.isLoading ? (

@@ -1,4 +1,25 @@
-import type { HistoryEvent, IncidentStatus, IncidentSummary, Role, Severity } from './types'
+import type { HistoryEvent, IncidentStatus, IncidentSummary, Indicator, LogLine, Role, Severity } from './types'
+
+export interface BackendObservation {
+  indicator: Indicator
+  fixture_logs?: LogLine[] | null
+}
+
+export interface BackendLogReading {
+  adapter: string
+  needs_review: boolean
+  review_reasons: string[] | null
+  reading: {
+    failure_mode: string
+    failing_caller: string
+    constrained_callee: string
+    rationale: string
+    evidence_ids: string[] | null
+    counter_evidence_ids: string[] | null
+  }
+  fallback?: { reason: string; detail?: string }
+  guardrails: { layer: string; rule: string; result: string; detail?: string }[] | null
+}
 
 export const backendRoles: Record<Role, string> = {
   sre: 'sre',
