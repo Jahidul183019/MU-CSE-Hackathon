@@ -45,12 +45,14 @@ demo-reset: ## Wipe the database, re-migrate, seed the demo incidents, restart t
 smoke: ## End-to-end checks through nginx (run after demo-reset)
 	python scripts/smoke_test.py
 
-failover-demo: ## R17: stop api-1, show api-2 serving every request, bring api-1 back
-	$(COMPOSE) stop api-1
-	@for i in 1 2 3 4 5 6; do curl -s -o /dev/null -w "GET /api/incidents -> %{http_code} served by %header{x-instance}\n" \
-	   http://localhost:8080/api/incidents || true; done
-	$(COMPOSE) start api-1
-	@echo "api-1 restarted; nginx re-adds it once it is healthy"
+failover-demo: ## R17: stop api-1 and require every probe to succeed on api-2
+	@trap '$(COMPOSE) start api-1' EXIT; \
+	$(COMPOSE) stop api-1; \
+	for i in 1 2 3 4 5 6; do \
+	  result=$$(curl -fsS --max-time 5 -o /dev/null -w "%{http_code} %header{x-instance}" http://localhost:8080/api/incidents); \
+	  echo "GET /api/incidents -> $$result"; \
+	  test "$$result" = "200 api-2"; \
+	done
 
 psql: ## Open psql in the postgres container
 	$(COMPOSE) exec postgres psql -U chabagan -d chabagan
