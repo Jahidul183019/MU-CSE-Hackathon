@@ -220,7 +220,7 @@ func TestETagGivesNotModified(t *testing.T) {
 
 func TestContractStubsAnswer501(t *testing.T) {
 	h := newHarness(t)
-	r := h.do("GET", "/api/services", "", "", "")
+	r := h.do("POST", "/api/twin/simulate", "sre-demo", "stub-1", "{}")
 	if r.status != http.StatusNotImplemented || r.body["error"] != "NOT_IMPLEMENTED" {
 		t.Fatalf("got %d %v", r.status, r.body)
 	}

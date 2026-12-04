@@ -288,55 +288,50 @@ Running across all stages:
 
 ---
 
-## 5. Voiceover script for CP1 (about 3 minutes; all four members speak)
+## 5. Voiceover script (3 minutes; all four members speak)
 
-> Speak in simple words. Read numbers off the screen. M4 drives the mouse. Each member names their own part.
+> Speak in simple words. Read numbers off the screen. M4 clicks. Each member names their own part.
 
-**[Slide 1: Our Plan] M4, about 45 s**
+**[Slide 1: Our Plan] M4, 0:00–0:45**
 
-"We are Team ___. Our problem is CHA-BAGAN OPS AI.
+"Good afternoon, we are Team ___. Our problem is CHA-BAGAN OPS AI.
 
-At two in the morning a payments company sees 14.2 percent errors. The engineer restarts the wrong service for 22 minutes. The data was there, but nobody decided which number is true, what is really broken, and whether it is safe to act. We are building the AI that makes those three decisions. Like a tea garden: the AI is the sardar who does the daily work, and the human is the owner who makes the big calls.
+At 2 a.m. a payments company sees 14.2 percent of payments failing. The engineer restarts the wrong service and loses 22 minutes. The data was all there. What was missing was a system that decides three things: which number is true, what is really broken, and whether it's safe to fix. We are building that AI incident commander. Think of a tea garden: the AI is the sardar who does the daily work, and the human is the owner who makes the big calls.
 
-We split the work into four owned areas:
-- M1: the Go backend, the database, the safety chain and two API instances behind nginx.
-- M2: detection, meaning the SLO maths, exclusions, burn-rate alerts and rule-based attribution.
-- M3: the AI agent and its guardrails.
-- Me, M4: the React interface, testing and the demo.
+Four owners:
+- M1, the platform and safety;
+- M2, detection and the SLO maths;
+- M3, the AI agent and guardrails;
+- me, the interface, tests and demo.
 
-Our target: every P0 requirement working end to end by Checkpoint 2 at 10 PM, the Part II depth overnight, and code freeze at 8 AM with a tagged build."
+Plan: the full chain on scenarios A to H by 10 PM, Part II overnight, and code freeze at 8 AM with a tagged build."
 
-**[Slide 2: Workflow] M2, about 35 s**
+**[Slide 2: Solution Architecture] M1, 0:45–1:30**
 
-"Every incident goes through eight stages.
-- **Collect** loads the organizer's telemetry into one request table, in UTC.
-- **Observe** measures what users really saw. We remove canary test traffic, requests the mesh rate limiter turned away on purpose, and retries, so each user request counts once.
-- Then we compute how fast the 30-day error budget is burning, and we page only when a long and a short window burn together, so a short blip never wakes anyone.
-- **Correlate** pulls the matching metrics, logs and traces."
+"This is our architecture, the hexagonal design the statement requires.
 
-**[same slide] M3, about 35 s**
+**Top layer:** the React interface talks to nginx, which load-balances every call across two identical Go API servers. A separate worker runs the agent, executes approved actions and verifies them. If one server dies, the other takes over, and nothing runs twice, because every action has a unique key in PostgreSQL.
 
-"**Attribute** names the exact config object, field, old and new value, and commit, with at least one metric, log and span as proof. Without proof it says 'not proven' instead of guessing.
+**Middle layer:** the core, pure Go with no web, database or AI code inside. Here is our eight-stage pipeline, from Collect to Learn, plus the state machine, the append-only history and the Pre-Flight Twin.
 
-**Decide** runs the safety chain. **Remediate** goes through a Git pull request, executed exactly once. **Verify** waits until the SLI really recovers, and only a human can close. **Learn** reuses every correction.
+**Bottom layer:** the core talks to the outside only through ports, and every port has swappable adapters: test data today, Prometheus, Loki and Tempo later; a simulated cluster or a real Git pull request. A test fails the build if the core breaks this rule."
 
-The AI reads the messy text: logs, commit messages and traces. Code makes every decision that matters. So a bad model output, or an instruction injected into a commit message, can never trigger an action."
+**[Slide 2] M3, 1:30–1:50**
 
-**[Slide 3: Scenario A] M1, about 60 s**
+"The AI sits behind the Reasoning port: the Meta LLM, a rules engine, or a fault injector for testing. The agent may only call typed tools, and five guardrail layers check every input, tool call and output. If the Meta API goes down, we switch to rules and the same incident still runs."
 
-"Here is the whole chain on scenario A, with the fixture numbers.
+**[Slide 3: Scenario A] M2, 1:50–2:20**
 
-4,260 of 30,000 requests failed: 14.2 percent. None were canary, rate-limited or retries, so the honest SLI is 85.8 percent. Our promise allows 0.1 percent, so we burn budget 142 times too fast, and the month's budget would be gone in about five hours. That's a real page, severity one.
+"Here it is with real numbers. 4,260 of 30,000 requests failed: 14.2 percent. That burns our monthly budget 142 times too fast, so it would be gone in five hours. That's a severity-one page. The proof: the caller's own proxy rejected the calls, and ledger is healthy with 8 of 8 pods. The cause is one commit: connections cut from 200 to 20 and the queue from 1024 to 10."
 
-The proof: the caller's proxy rejected calls with flag UO, the pending-overflow counter equals the 4,260 failures, and ledger has 8 of 8 pods ready, so 'ledger is down' is ruled out. The cause is one commit: connections cut from 200 to 20 and the pending queue from 1024 to 10.
+**[Slide 3] M1, 2:20–2:45**
 
-The fix is to set both fields back through a Git pull request. But a human made that change minutes ago, so the safety chain holds it for approval. It runs exactly once even if clicked twice, and it closes only after the SLI recovers.
+"The fix is to set both values back through Git. But a human made that change minutes ago, so we hold it for approval. Click twice, and it still runs once. Same system, different answers: B is only a canary, so no page; F is an emergency change, so we only propose; G is protected by GitOps self-heal, so we refuse and escalate."
 
-On the right, the same chain gives different answers. B is only a canary: no page. F is an emergency change: we only propose. G is owned by a self-healing GitOps controller: we refuse and escalate. An AI that knows when NOT to act, and can prove it."
+**[Close] M4, 2:45–3:00**
 
-**[Close + live] M4, about 15 s**
+"Right now we have [**only what really runs**]. By 10 PM you'll see scenario A end to end. Our idea: an AI that knows when **not** to act, and can prove it. Thank you."
 
-"In the repo you can see the backend skeleton: the domain model, the lifecycle state machine, the Postgres outbox, the Meta LLM adapter and the nginx compose file. [**Show only what actually runs right now.**] By 10 PM: the full chain on scenarios A to H with approvals and closure. Thank you, happy to take questions."
 
 ---
 

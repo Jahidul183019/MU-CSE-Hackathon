@@ -14,6 +14,7 @@ x-backend: &backend
   image: chabagan-backend:dev
   volumes:
     - ../config:/app/config:ro
+    - ../fixtures:/app/fixtures:ro            # organiser fixtures for R1 detection (read-only)
     - ../backend/certs:/app/extra-certs:ro   # local TLS-inspection roots (gitignored); empty elsewhere
   depends_on:
     postgres:
@@ -25,6 +26,7 @@ x-backend-env: &backend-env
   DATABASE_URL: postgres://chabagan:${POSTGRES_PASSWORD:-chabagan-dev}@postgres:5432/chabagan?sslmode=disable
   AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:-}          # empty = insecure dev secret, logged as a warning
   CONFIG_FILE: /app/config/platform.yaml             # falls back to platform.example.yaml
+  FIXTURES_DIR: /app/fixtures/corrected               # R1 scenarios (Section 17 corrected readings)
   LOG_LEVEL: ${LOG_LEVEL:-info}
   APP_VERSION: ${APP_VERSION:-dev}
   SSL_CERT_DIR: /etc/ssl/certs:/app/extra-certs

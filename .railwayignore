@@ -3,6 +3,9 @@
 !/backend
 !/config
 !/deploy
+!/fixtures
+/fixtures/*
+!/fixtures/corrected
 .env
 .env.*
 backend/certs/*.crt

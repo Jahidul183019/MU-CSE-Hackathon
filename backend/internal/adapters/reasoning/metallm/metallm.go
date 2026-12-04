@@ -93,6 +93,9 @@ type Client struct {
 	failures  int
 	openUntil time.Time
 	stats     Stats
+	// modelListed is what the warm-up saw: nil before it ran, false when this key's
+	// model list (from this server's address) does not include the configured model.
+	modelListed *bool
 }
 
 type taskSpec struct {
@@ -189,8 +192,12 @@ func (c *Client) Warm(ctx context.Context) error {
 	}
 	c.log.Info("llm connection warmed", "adapter", "metallm", "model", c.cfg.Model, "ms", time.Since(start).Milliseconds(),
 		"model_listed", listed, "models", len(list.Data), "remote", remote)
-	if !listed && len(list.Data) > 0 {
-		c.log.Warn("configured model is not in this key's model list", "adapter", "metallm", "model", c.cfg.Model)
+	c.mu.Lock()
+	c.modelListed = &listed
+	c.mu.Unlock()
+	if !listed {
+		c.log.Warn("configured model is not in this key's model list from this address; recorded answers and rules will serve",
+			"adapter", "metallm", "model", c.cfg.Model, "models", len(list.Data))
 	}
 	return nil
 }
@@ -537,6 +544,6 @@ func (c *Client) Status() map[string]any {
 	return map[string]any{
 		"adapter": "metallm", "model": c.cfg.Model, "endpoint_host": host, "reasoning_effort": c.cfg.ReasoningEffort,
 		"prompt_version": PromptVersion, "timeout_ms": c.cfg.Timeout.Milliseconds(), "breaker": breaker,
-		"cache_entries": len(c.cache), "stats": c.stats,
+		"cache_entries": len(c.cache), "stats": c.stats, "model_listed": c.modelListed,
 	}
 }
