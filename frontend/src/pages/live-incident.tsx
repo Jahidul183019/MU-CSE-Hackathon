@@ -39,7 +39,7 @@ function BoundedAgent({ incident, backend, routes, history }: {
   const takenOver = !!incident.labels?.agent_operator_takeover
   const stopped = !!incident.labels?.agent_refresh_stopped
   return (
-    <Panel title="Agent trajectory" description="The bounded agent can publish a refreshed fixture observation. Simulated Git rollback still requires separate approval.">
+    <Panel title="Agent trajectory" description="Steps taken by the bounded agent. Rollbacks still need approval.">
       <div className="space-y-4 text-sm">
         {level ? <Pill>{level}</Pill> : null}
         {pending ? <p className="text-muted-foreground">Pending exact approval for {pendingRoute || 'all routes'}.</p> : null}
@@ -98,7 +98,7 @@ function LogAnalysis({ incident, backend, observation, onCandidate }: { incident
   const source = result?.decided_by === 'ai' && result?.adapter !== 'recorded' ? 'Live model' : result?.adapter === 'recorded' ? 'Recorded model answer' : 'Rules'
 
   return (
-    <Panel title="Proxy log analysis" description="Advisory reading of the backend fixture logs. This analysis does not change incident state."
+    <Panel title="Proxy log analysis" description="Read-only analysis of the proxy logs. It does not change the incident."
       actions={canAnalyze ? <Button size="sm" onClick={() => { onCandidate(false); analyze.mutate(undefined) }} disabled={analyze.isPending}>{analyze.isPending ? 'Analyzing…' : 'Analyze proxy logs'}</Button> : undefined}>
       <div className="space-y-4">
         {analyze.isError ? <ErrorState title={describeError(analyze.error).title} detail={describeError(analyze.error).detail} /> : null}
@@ -308,7 +308,7 @@ function FixtureWorkflow({ incident, backend, history, observation, candidate }:
   ]
 
   return (
-    <Panel title="Attribution and remediation" description="Confirmed decisions persist in the audit log. Rollback changes fixture state only.">
+    <Panel title="Attribution and remediation" description="Decisions are recorded in the audit log. Rollbacks are simulated.">
       <div className="space-y-4 text-sm">
         {cause ? (
           <div className="space-y-2">

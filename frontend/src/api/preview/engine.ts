@@ -33,6 +33,7 @@ import type {
   SloConfig,
 } from '../types'
 import { ApiError } from '../errors'
+import { SCENARIO_SUMMARY } from '../scenario-copy'
 import raw from './fixtures.generated.json'
 
 // ---------- Fixture aggregates ----------
@@ -57,16 +58,6 @@ interface ScenarioData {
 
 const SCENARIOS = (raw as unknown as { scenarios: ScenarioData[] }).scenarios
 
-const SCENARIO_SUMMARY: Record<string, string> = {
-  A: 'A configuration sync cuts the ledger-service connection pool; payments-api returns 503s.',
-  B: 'A canary subset fails every request while stable traffic stays healthy.',
-  C: 'The edge rate limiter sheds a large share of requests; the upstream is healthy.',
-  D: 'Mesh retries multiply failed attempts; internal and user-visible rates diverge.',
-  E: 'One of six payments-api pods is in CrashLoopBackOff; five stay ready.',
-  F: 'A human made an emergency change to the same mesh object minutes ago.',
-  G: 'A GitOps controller with self-heal owns the object and reverts out-of-band changes.',
-  H: 'The previous revision is also broken and the monitored service is fully down.',
-}
 
 /** Request group key bits: canary, mesh-rejected, retried attempt, failed. */
 function bits(key: string) {

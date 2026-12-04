@@ -34,6 +34,7 @@ done
 # Plain settings, the same values as render.yaml.
 PLAIN=(
   "PORT=8080"
+  "INSTANCE_ID=render-sg"
   "HTTP_ADDR=:8080"
   "WORKER_METRICS_ADDR=:9101"
   "LOG_LEVEL=info"

@@ -7,6 +7,7 @@
 // Every mutating call carries an Idempotency-Key, so nginx may retry it on another
 // instance and a double click never applies a side effect twice.
 import { ApiError } from './errors'
+import { SCENARIO_SUMMARY } from './scenario-copy'
 import { backendRoles, historyEvent, incidentSummary, type AttributionPreview, type BackendHistory, type BackendIncident, type BackendIncidentView, type BackendObservation, type BackendUser, type BlastRadius, type ClosureInput, type FixtureAgentInput, type FixtureWorkflowInput, type FixtureWorkflowStep, type GuardrailCheck, type RecoveryPlanView, type VerificationInput } from './backend'
 // The preview engine and its fixtures load only when preview mode is used.
 const engine = () => import('./preview/engine').then((m) => m.previewApi)
@@ -211,8 +212,8 @@ const liveApi: PlatformApi = {
     const data = await request<{ items: { id: string; title: string; reading: string; corrections?: string[] | null; rowCount: number }[] | null }>('GET', '/scenarios')
     return (data.items ?? []).map((row) => ({
       id: row.id, title: row.title, reading: row.reading, available: true,
-      summary: row.corrections?.join(' · ') || `${row.rowCount.toLocaleString()} request rows`,
-      requirements: ['R1'], decisions: [],
+      summary: SCENARIO_SUMMARY[row.id] ?? `${row.rowCount.toLocaleString()} requests in a five-minute window`,
+      requirements: [], decisions: [],
     }))
   },
   injectScenario: async (id, actor) => {
