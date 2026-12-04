@@ -49,6 +49,12 @@ services:
       # The Vercel frontend calls this API from the browser (cross-origin); see backend/internal/http/cors.go.
       - key: CORS_ALLOWED_ORIGINS
         value: https://cha-bagan-ops-ai-teal.vercel.app
+      # Supabase's free session pooler allows 15 clients in total; keep this host small
+      # (api 3 + worker 2, x2 while a deploy overlaps the old instance = 10).
+      - key: DB_MAX_CONNS_API
+        value: "3"
+      - key: DB_MAX_CONNS_WORKER
+        value: "2"
       - key: APP_VERSION
         value: render-free
       - key: CONFIG_FILE
