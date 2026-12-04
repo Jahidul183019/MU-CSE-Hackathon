@@ -152,8 +152,9 @@ func (a *Analyzer) ReadLogs(ctx context.Context, incidentID string, recs []LogRe
 		decided = a.attempt(pctx, a.Primary, req, ids, out, true)
 		cancel()
 	} else {
-		out.Fallback = &Fallback{From: "claude", Reason: a.PrimaryOff,
-			Detail: map[string]string{"demo_mode": "DEMO_MODE=true: recorded answers, then the rules", "not_configured": "CLAUDE_API_KEY is not set"}[a.PrimaryOff]}
+		out.Fallback = &Fallback{From: "live", Reason: a.PrimaryOff,
+			Detail: map[string]string{"demo_mode": "DEMO_MODE=true: recorded answers, then the rules",
+				"not_configured": "neither CLAUDE_API_KEY nor GEMINI_API_KEYS is set"}[a.PrimaryOff]}
 	}
 	for _, fb := range a.Fallbacks {
 		if decided {

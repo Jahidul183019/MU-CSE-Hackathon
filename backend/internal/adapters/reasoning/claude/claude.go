@@ -256,6 +256,11 @@ func (c *Client) Reason(ctx context.Context, req domain.ReasoningRequest) (domai
 		}
 	}
 	res.Latency = time.Since(start)
+	if errors.Is(ctx.Err(), context.Canceled) {
+		// The caller stopped waiting (another adapter answered first): not a model failure,
+		// so it does not count toward the breaker.
+		return res, unavailable("canceled", "the call was cancelled because another adapter answered first", 0)
+	}
 	c.failed(lastErr)
 	c.log.Warn("llm call failed", "adapter", "claude", "model", c.cfg.Model, "task", req.Task,
 		"ms", res.Latency.Milliseconds(), "reason", reasonOf(lastErr), "remote", ctxString(lastErr, "remote"))
@@ -264,7 +269,19 @@ func (c *Client) Reason(ctx context.Context, req domain.ReasoningRequest) (domai
 
 // ---- request / response ----
 
-// userText wraps every untrusted record in its own block.
+// SystemPrompt is the versioned system prompt for a task, shared with the other live
+// adapters so every model is asked the same question.
+func SystemPrompt(task domain.ReasoningTask) (string, error) {
+	if task != domain.TaskLogFailureMode {
+		return "", fmt.Errorf("no prompt for task %s", task)
+	}
+	b, err := promptFS.ReadFile("prompts/" + PromptVersion + ".md")
+	return string(b), err
+}
+
+// UserText wraps every untrusted record in its own block.
+func UserText(req domain.ReasoningRequest) string { return userText(req) }
+
 func userText(req domain.ReasoningRequest) string {
 	var u strings.Builder
 	u.WriteString("Classify the failure mode shown by these log records.\n")

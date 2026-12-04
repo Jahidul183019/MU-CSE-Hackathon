@@ -71,5 +71,13 @@ services:
         value: "20"
       - key: DEMO_MODE
         value: "false"
+      - key: GEMINI_MODELS
+        value: gemini-3.5-flash-lite,gemini-3.5-flash,gemini-flash-lite-latest
+      - key: GEMINI_HEDGE_MS
+        value: "4000"
+      - key: AI_HEDGE_MS
+        value: "3000"
       - key: CLAUDE_API_KEY
         sync: false                  # set the Anthropic API key in the dashboard; never commit it
+      - key: GEMINI_API_KEYS
+        sync: false                  # comma-separated Gemini keys (deploy/render/set-env.sh); never commit them
