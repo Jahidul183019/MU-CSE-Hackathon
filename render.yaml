@@ -1,0 +1,66 @@
+# Render Blueprint for the CHA-BAGAN OPS AI backend, FREE plan.
+# Render → New → Blueprint → pick this repo and branch. Secrets marked `sync: false` are
+# typed into the Render dashboard during setup and are never stored in git.
+#
+# Free plan limits and how this file handles them:
+#   - no background workers  → the worker runs inside the API container (dockerCommand)
+#   - no shell for seeding    → `seed` runs at every start; it seeds only an empty database
+#   - one instance only       → R17's two instances are shown on Railway, not here
+#   - sleeps after 15 min idle → the first request takes ~50 s; open the URL before a demo
+#   - free Postgres expires after 30 days
+#
+# Region: Singapore, the closest to Bangladesh, where the Meta model was visible.
+
+databases:
+  - name: chabagan-db
+    databaseName: chabagan
+    user: chabagan
+    plan: free
+    region: singapore
+
+services:
+  - type: web
+    name: chabagan-api
+    runtime: docker
+    region: singapore
+    plan: free
+    dockerfilePath: ./deploy/railway/Dockerfile
+    dockerContext: .
+    # seed (no-op when data exists), then the worker in the background, then the API as PID 1
+    dockerCommand: /bin/sh -c "/app/seed; /app/worker & exec /app/api"
+    healthCheckPath: /healthz
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: HTTP_ADDR
+        value: ":8080"
+      - key: WORKER_METRICS_ADDR
+        value: ":9101"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: chabagan-db
+          property: connectionString
+      - key: AUTH_TOKEN_SECRET
+        generateValue: true
+      - key: LOG_LEVEL
+        value: info
+      - key: APP_VERSION
+        value: render-free
+      - key: CONFIG_FILE
+        value: /app/config/platform.example.yaml
+      - key: FIXTURES_DIR
+        value: /app/fixtures/corrected
+      - key: LLM_BASE_URL
+        value: https://api.meta.ai/v1
+      - key: LLM_MODEL
+        value: muse-ember-1.0
+      - key: LLM_REASONING_EFFORT
+        value: minimal
+      - key: LLM_TIMEOUT_S
+        value: "15"
+      - key: LLM_BUDGET_S
+        value: "20"
+      - key: DEMO_MODE
+        value: "false"
+      - key: LLM_API_KEY
+        sync: false                  # paste the Meta key in the dashboard; never commit it
