@@ -37,6 +37,10 @@ type WindowRate struct {
 	ErrorRate float64 `json:"error_rate"`
 	Burn      float64 `json:"burn"`
 	NoData    int     `json:"no_data_minutes"`
+	// Coverage is the share of the window the data actually spans. Below 1 the window
+	// is insufficient: it is reported, never fired on (a 6 h upload cannot burn a 3 d tier).
+	Coverage     float64 `json:"coverage"`
+	Insufficient bool    `json:"insufficient_window,omitempty"`
 }
 
 // TierBurn is one tier of the two-window ladder on real data.
@@ -158,10 +162,15 @@ func (s *Scenario) availability(svc string) (good, served, depFail selection) {
 
 func windowRate(name string, minutes, end int, gt func(from, to int) (float64, float64, int), objective float64) WindowRate {
 	from := end - minutes
+	cov := 1.0
+	if from < 0 {
+		cov = float64(end) / float64(minutes)
+		from = 0
+	}
 	g, total, missing := gt(from, end)
 	er := ratio(total-g, total)
 	return WindowRate{Window: name, Minutes: minutes, Good: round(g, 0), Total: round(total, 0), ErrorRate: round(er, 6),
-		Burn: round(er/(1-objective), 2), NoData: missing}
+		Burn: round(er/(1-objective), 2), NoData: missing, Coverage: round(cov, 3), Insufficient: cov < 1}
 }
 
 // evaluate runs the four tiers on real windows. Tiers 1-2 page; tiers 3-4 open a ticket
@@ -172,7 +181,7 @@ func evaluate(name, def string, cfg []detect.Tier, objective float64, end int, g
 	for _, t := range cfg {
 		l := windowRate(t.Long, int(t.LongSeconds/60), end, gt, objective)
 		sh := windowRate(t.Short, int(t.ShortSeconds/60), end, gt, objective)
-		tb := TierBurn{Tier: t.Tier, Factor: t.Factor, Long: l, Short: sh, Fires: l.Burn >= t.Factor && sh.Burn >= t.Factor && l.Total > 0 && sh.Total > 0}
+		tb := TierBurn{Tier: t.Tier, Factor: t.Factor, Long: l, Short: sh, Fires: l.Burn >= t.Factor && sh.Burn >= t.Factor && l.Total > 0 && sh.Total > 0 && !l.Insufficient && !sh.Insufficient}
 		if tb.Fires {
 			tb.Action = "ticket"
 			if t.Tier <= 2 {
@@ -189,7 +198,7 @@ func evaluate(name, def string, cfg []detect.Tier, objective float64, end int, g
 	if len(cfg) > 0 {
 		f := cfg[0].Factor
 		fb := TierBurn{Tier: 0, Factor: f, Long: windowRate("30m", 30, end, gt, objective), Short: windowRate("5m", 5, end, gt, objective)}
-		fb.Fires = fb.Long.Burn >= f && fb.Short.Burn >= f && fb.Long.Total > 0
+		fb.Fires = fb.Long.Burn >= f && fb.Short.Burn >= f && fb.Long.Total > 0 && !fb.Long.Insufficient
 		if fb.Fires {
 			fb.Action = "page"
 			r.Pages = true

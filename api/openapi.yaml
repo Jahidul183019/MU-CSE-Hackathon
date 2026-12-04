@@ -30,6 +30,7 @@ tags:
   - { name: agent, description: "Agent runs, kill switch, adapters, learn (M3), 501 until landed" }
   - { name: advanced, description: "Part II (R8-R11): 72 h Observe, correlation, attribution, revert saga on scenarios I-Q and the variants" }
   - { name: platform, description: "R13: the platform's own SLO and the worker dead-man's switch" }
+  - { name: ingest, description: "Live data input: push real telemetry and change events, predictions from the seed oracle, compare (docs/LIVE_DATA.md)" }
 
 security:
   - {}
@@ -403,7 +404,7 @@ paths:
   /advanced/scenarios/{id}:
     get:
       tags: [advanced]
-      summary: "Full Part II evaluation: R8 observation on 72 h counters (4 tiers on real windows, page vs ticket, fast burn, counter resets, no-data gaps, latency SLI, per-merchant SLI, low-traffic guard, occurrences vs timeslices), R9/R10 failure classes (response_flags x reporter), candidates ranked by mechanism, ruled-out changes, every source searched, authorship, grouping, recommendation"
+      summary: "Full Part II evaluation (seed I..Q, variant:<name> or live:<dataset>; ?ai=true adds the LLM log reading and its agreement with the measured mechanism): R8 observation on 72 h counters (4 tiers on real windows, page vs ticket, fast burn, counter resets, no-data gaps, latency SLI, per-merchant SLI, low-traffic guard, occurrences vs timeslices), R9/R10 failure classes (response_flags x reporter), candidates ranked by mechanism, ruled-out changes, every source searched, authorship, grouping, recommendation"
       parameters:
           - { name: id, in: path, required: true, schema: { type: string, example: I }, description: "I..Q, or variant:<name>" }
           - { name: view, in: query, required: false, schema: { type: string, enum: [observation, attribution] } }
@@ -429,6 +430,27 @@ paths:
           - { name: format, in: query, required: false, schema: { type: string, enum: [openslo, prometheus] } }
       responses: { "200": { description: YAML, content: { application/yaml: { schema: { type: string } } } }, "422": { $ref: "#/components/responses/Error" } }
   /platform/slo:                { get:  { tags: [platform], summary: "R13: this instance's own availability and latency SLO from its own request counters (probes excluded), outbox freshness, and the worker dead-man's switch (fires when the heartbeat is stale, missing or unreadable)", responses: { "200": { $ref: "#/components/responses/Json" } } } }
+
+  /ingest/datasets:
+    get:  { tags: [ingest], summary: "Live datasets with their version (bumped by every stored batch)", responses: { "200": { $ref: "#/components/responses/Json" }, "503": { $ref: "#/components/responses/Error" } } }
+    post: { tags: [ingest], summary: "Create a live dataset {id, title?, service?, start?, step_seconds?}; idempotent on id. Analysed as scenario live:<id>. SRE / platform engineer", parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ], responses: { "201": { $ref: "#/components/responses/Json" }, "403": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } }
+  /ingest/datasets/{id}:
+    get: { tags: [ingest], summary: "Dataset, stored batches and the handling report (grid, no-data steps, overwritten samples, duplicates dropped, warnings such as insufficient_window)", responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" } } }
+  /ingest/datasets/{id}/{kind}:
+    post:
+      tags: [ingest]
+      summary: "Push one batch. kind = metrics ({series:[grid values | Prometheus samples]}) | traces (OTLP/JSON resourceSpans) | logs (OTLP/JSON resourceLogs) | changes ({changes:[git|gitops|k8s_audit|feature_flag]}) | bundle (advanced-fixture document). Up to 16 MiB. 202 stored (or replay=true). A bad batch is 422 naming the field and stores nothing"
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [metrics, traces, logs, changes, bundle] } }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      responses: { "202": { $ref: "#/components/responses/Json" }, "400": { $ref: "#/components/responses/Error" }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" }, "429": { $ref: "#/components/responses/Error" } }
+  /ingest/datasets/{id}/compare:
+    get:
+      tags: [ingest]
+      summary: "Compare the live dataset's evaluation with a seed scenario's prediction, field by field (17 fields): MATCH or DIFF with the differences"
+      parameters: [ { name: expect, in: query, required: true, schema: { type: string, example: I } } ]
+      responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } }
+  /predictions:                 { get:  { tags: [ingest], summary: "Seed oracle: the evaluator's measured conclusion on every seed scenario and variant (verdict, mechanism, severity, top change, ruled-out objects, gaps, tiers, alerts)", responses: { "200": { $ref: "#/components/responses/Json" }, "503": { $ref: "#/components/responses/Error" } } } }
 
 components:
   securitySchemes:

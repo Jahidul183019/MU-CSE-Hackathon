@@ -71,7 +71,7 @@ func (s *server) revertPR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	top := a.Candidates[0]
-	sc, _ := s.Advanced.Scenarios.Get(id)
+	sc, _, _ := s.scenario(r, id)
 	var change domain.ChangeEvent
 	for _, c := range sc.Changes {
 		if c.ID == top.ChangeID {

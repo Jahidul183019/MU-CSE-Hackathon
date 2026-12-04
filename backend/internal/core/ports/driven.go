@@ -56,6 +56,19 @@ type GitHost interface {
 	WaitSynced(ctx context.Context, repo, mergeSHA string, timeout time.Duration) (time.Time, error)
 }
 
+// TelemetryIngest stores telemetry and change events pushed by real clients (Postman,
+// an exporter, tools/send_live.py), append-only and per named dataset. The live ingest
+// adapter assembles a dataset into the same domain types the fixture adapter produces.
+type TelemetryIngest interface {
+	CreateDataset(ctx context.Context, d domain.IngestDataset) (domain.IngestDataset, error)
+	Dataset(ctx context.Context, id string) (domain.IngestDataset, bool, error)
+	Datasets(ctx context.Context) ([]domain.IngestDataset, error)
+	// AppendBatch stores one batch and bumps the dataset version. It reports false when
+	// a batch with the same idempotency key is already stored (a replay: no second effect).
+	AppendBatch(ctx context.Context, b domain.IngestBatch) (bool, error)
+	Batches(ctx context.Context, dataset string) ([]domain.IngestBatch, error)
+}
+
 // Reasoning is the AI (Claude, rules fallback, or fault replay). Owner M3.
 // It returns raw output; output guardrails validate it before use.
 type Reasoning interface {

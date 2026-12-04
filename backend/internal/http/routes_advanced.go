@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"chabagan/internal/adapters/telemetry/ingest"
 	"chabagan/internal/core/advanced"
 	"chabagan/internal/core/detect"
 	"chabagan/internal/core/domain"
@@ -29,6 +30,8 @@ type AdvancedSource interface {
 type AdvancedDeps struct {
 	Scenarios AdvancedSource
 	LoadErr   error
+	// Live is the ingest source: pushed datasets analysed as "live:<id>" (routes_ingest.go).
+	Live *ingest.Source
 	// Git is where R11 revert PRs are opened (simulated gitpr adapter).
 	Git ports.GitHost
 	// FailingGit returns a host that fails once at the named step (demo of compensation).
@@ -70,13 +73,40 @@ func (s *server) advancedSLO(r *http.Request, service string) detect.SloConfig {
 	return detect.DefaultConfig(service)
 }
 
-func (s *server) analysis(r *http.Request, id string) (advanced.Analysis, error) {
+// scenario resolves a seed scenario, a variant or a live dataset ("live:<id>").
+func (s *server) scenario(r *http.Request, id string) (*advanced.Scenario, int, error) {
+	if strings.HasPrefix(id, ingest.Prefix) {
+		if s.Advanced.Live == nil {
+			return nil, 0, domain.ErrNotFound("advanced scenario", id)
+		}
+		sc, _, err := s.Advanced.Live.Load(r.Context(), strings.TrimPrefix(id, ingest.Prefix))
+		if err != nil {
+			if _, ok := domain.AsError(err); ok {
+				return nil, 0, err
+			}
+			return nil, 0, &domain.Error{Code: domain.CodeValidation, Message: "dataset " + id + " cannot be assembled", Detail: err.Error()}
+		}
+		if sc.Points == 0 || len(sc.Series) == 0 {
+			// Never report "healthy" from no data: without counters there is no SLI.
+			return nil, 0, &domain.Error{Code: domain.CodeValidation, Message: "dataset " + id + " has no metric samples yet",
+				Detail: "push metrics (POST .../metrics) before analysing; traces, logs and changes alone carry no SLI", Context: map[string]any{"field": "metrics"}}
+		}
+		return sc, s.Advanced.Live.Version(id), nil
+	}
 	sc, ok := s.Advanced.Scenarios.Get(id)
 	if !ok {
-		return advanced.Analysis{}, domain.ErrNotFound("advanced scenario", id)
+		return nil, 0, domain.ErrNotFound("advanced scenario", id)
+	}
+	return sc, 0, nil
+}
+
+func (s *server) analysis(r *http.Request, id string) (advanced.Analysis, error) {
+	sc, version, err := s.scenario(r, id)
+	if err != nil {
+		return advanced.Analysis{}, err
 	}
 	slo := s.advancedSLO(r, DefaultService)
-	key := fmt.Sprintf("%s|%d|%v", id, slo.Version, slo.Objective)
+	key := fmt.Sprintf("%s|v%d|%d|%v", id, version, slo.Version, slo.Objective)
 	s.Advanced.mu.Lock()
 	defer s.Advanced.mu.Unlock()
 	if s.Advanced.cache == nil {
@@ -103,11 +133,14 @@ func (s *server) listAdvanced(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items := []advancedItem{}
-	for _, id := range s.Advanced.Scenarios.IDs() {
+	ids := s.Advanced.Scenarios.IDs()
+	if s.Advanced.Live != nil {
+		ids = append(ids, s.Advanced.Live.IDs()...)
+	}
+	for _, id := range ids {
 		a, err := s.analysis(r, id)
 		if err != nil {
-			s.fail(w, r, err)
-			return
+			continue // a live dataset still being filled is listed only once it assembles
 		}
 		items = append(items, advancedItem{Summary: a.Scenario, Verdict: a.Verdict, Mechanism: a.Mechanism, Severity: a.Severity, Headline: a.Summary})
 	}
@@ -119,9 +152,15 @@ func (s *server) getAdvanced(w http.ResponseWriter, r *http.Request) {
 	if !s.advancedReady(w, r) {
 		return
 	}
-	a, err := s.analysis(r, chi.URLParam(r, "id"))
+	id := chi.URLParam(r, "id")
+	a, err := s.analysis(r, id)
 	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	if r.URL.Query().Get("ai") == "true" {
+		sc, _, _ := s.scenario(r, id)
+		writeJSON(w, http.StatusOK, map[string]any{"analysis": a, "ai": s.aiReading(r, sc, a)})
 		return
 	}
 	switch r.URL.Query().Get("view") {
@@ -131,8 +170,10 @@ func (s *server) getAdvanced(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"verdict": a.Verdict, "summary": a.Summary, "mechanism": a.Mechanism,
 			"classes": a.Classes, "candidates": a.Candidates, "ruled_out": a.RuledOut, "sources_searched": a.Sources,
 			"gaps": a.Gaps, "discriminator": a.Discriminator, "question": a.Question, "evidence_ids": a.Evidence})
-	default:
+	case "", "full":
 		writeJSON(w, http.StatusOK, a)
+	default:
+		s.fail(w, r, domain.ErrValidation("view", "full, observation or attribution"))
 	}
 }
 
@@ -183,6 +224,9 @@ func (s *server) injectAdvanced(w http.ResponseWriter, r *http.Request) {
 			a.Observation.Availability.Pages, a.Observation.Latency.Pages, len(a.Observation.NoData), len(a.Observation.Resets)),
 		Data: map[string]any{"availability": a.Observation.Availability, "latency": a.Observation.Latency, "merchants": a.Observation.Merchants,
 			"no_data": a.Observation.NoData, "methods": a.Observation.Methods}})
+	sc, _, _ := s.scenario(r, id)
+	ai := s.aiReading(r, sc, a)
+	out["ai"] = ai
 	ev := domain.EventCauseDeclined
 	if a.Verdict == advanced.VerdictAttributed || a.Verdict == advanced.VerdictMetastable {
 		ev = domain.EventCauseAttributed
@@ -190,7 +234,8 @@ func (s *server) injectAdvanced(w http.ResponseWriter, r *http.Request) {
 	_, _ = s.Incidents.RecordDecision(r.Context(), ports.RecordDecision{IncidentID: inc.ID, Event: ev, Entity: domain.EntityAttribution,
 		EntityID: "advanced:" + id, Actor: domain.SystemActor("attribution"), Note: "Proposed for human review: " + a.Summary,
 		Data: map[string]any{"verdict": a.Verdict, "mechanism": a.Mechanism, "candidates": a.Candidates, "ruled_out": a.RuledOut,
-			"sources_searched": a.Sources, "gaps": a.Gaps, "evidence_ids": a.Evidence, "recommendation": a.Recommendation, "grouping": a.Grouping}})
+			"sources_searched": a.Sources, "gaps": a.Gaps, "evidence_ids": a.Evidence, "recommendation": a.Recommendation, "grouping": a.Grouping,
+			"ai_agreement": ai.Agreement, "ai_reason": ai.Reason}})
 	out["incident"] = inc
 	writeJSON(w, http.StatusCreated, out)
 }

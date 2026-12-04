@@ -29,6 +29,7 @@ var statusByCode = map[domain.Code]int{
 	domain.CodeIdempotencyKeyReused:  http.StatusUnprocessableEntity,
 	domain.CodeRateLimited:           http.StatusTooManyRequests,
 	domain.CodeNotRevertible:         http.StatusConflict,
+	domain.CodeConflict:              http.StatusConflict,
 	domain.CodeNotImplemented:        http.StatusNotImplemented,
 	domain.CodeAIUnavailable:         http.StatusServiceUnavailable,
 	domain.CodeStoreUnavailable:      http.StatusServiceUnavailable,
@@ -117,11 +118,10 @@ func decode(r *http.Request, dst any) error {
 	case errors.Is(err, io.EOF):
 		return &domain.Error{Code: domain.CodeValidation, Message: "request body is empty", Detail: "send a JSON object"}
 	case errors.As(err, &typeErr):
-		field := typeErr.Field
-		if field == "" {
-			field = "body"
+		if typeErr.Field == "" {
+			return domain.ErrValidation("body", "must be a JSON object")
 		}
-		return domain.ErrValidation(field, "must be "+typeErr.Type.String())
+		return domain.ErrValidation(typeErr.Field, "must be "+typeErr.Type.String())
 	case strings.HasPrefix(err.Error(), "json: unknown field "):
 		field := strings.Trim(strings.TrimPrefix(err.Error(), "json: unknown field "), `"`)
 		return domain.ErrValidation(field, "is not a field of this request")

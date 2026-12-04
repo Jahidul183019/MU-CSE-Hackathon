@@ -27,10 +27,13 @@ func wireAdvanced(app *bootstrap.App) *httpapi.AdvancedDeps {
 	set, err := otlpfixture.Load(dir)
 	if err != nil {
 		app.Log.Warn("advanced fixtures not loaded; /api/advanced answers 503", "dir", dir, "err", err)
-		return &httpapi.AdvancedDeps{LoadErr: err}
+		d := &httpapi.AdvancedDeps{LoadErr: err}
+		wireIngest(app, d) // live input still works without the seed fixtures
+		return d
 	}
 	app.Log.Info("advanced fixtures loaded", "dir", dir, "scenarios", len(set.IDs()), "ms", time.Since(start).Milliseconds())
 	d := &httpapi.AdvancedDeps{Scenarios: set}
 	wireGit(d)
+	wireIngest(app, d)
 	return d
 }

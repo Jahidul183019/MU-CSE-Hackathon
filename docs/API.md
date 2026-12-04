@@ -83,3 +83,16 @@ Mechanisms: `pool_overflow` (UO), `no_healthy_upstream` (UH), `connect_failure`,
 New error code: `NOT_REVERTIBLE` (409). A field-level Git revert cannot undo this. Either no cause is
 attributed, the cause is already removed, or the change came from a flag, a ConfigMap or an audit-log
 patch rather than Git.
+
+## Live data input (implemented)
+
+Full guide: `docs/LIVE_DATA.md`. Postman collection: `postman/`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/ingest/datasets` | Create a dataset (`id`, `service`, optional `start`/`step_seconds`); analysed as `live:<id>` |
+| POST | `/ingest/datasets/{id}/metrics\|traces\|logs\|changes\|bundle` | Push one batch (≤16 MiB); 422 names the bad field; a replayed key is stored once |
+| GET | `/ingest/datasets[/{id}]` | Datasets; batches and the handling report |
+| GET | `/predictions` | Seed oracle: the expected outcome for each seed scenario's signals |
+| GET | `/ingest/datasets/{id}/compare?expect=I` | Live vs seed prediction, 17 fields: MATCH / DIFF |
+| GET | `/advanced/scenarios/live:{id}?ai=true` | Evaluation plus the LLM cross-check (`agree`, `disagree`, `unavailable`, `not_applicable`) |
