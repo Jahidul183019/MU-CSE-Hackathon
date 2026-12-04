@@ -1,0 +1,11 @@
+# ADR 0004: PostgreSQL as the shared store for 2 API instances + workers
+- **Status:** accepted (supersedes the earlier SQLite idea)
+- **Context:** R17 needs ≥2 API instances behind nginx, a separate worker, and idempotency keys and an outbox in a shared store.
+- **Decision:** Postgres 16 in Docker Compose is the only coordination point.
+  - UNIQUE idempotency keys;
+  - `FOR UPDATE SKIP LOCKED` + leases for the outbox/job queue;
+  - optimistic `version` columns on incidents;
+  - advisory locks (one agent run per incident, scheduler leader);
+  - LISTEN/NOTIFY for config, kill-switch and adapter changes;
+  - an INSERT-only DB role on `history_events`.
+- **Consequences:** needs Docker or a native Postgres. Processes are stateless and horizontally scalable. SQLite file locking across containers on Windows is avoided.
