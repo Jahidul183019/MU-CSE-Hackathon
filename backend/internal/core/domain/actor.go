@@ -54,6 +54,7 @@ const (
 	PermReopen             Permission = "incident.reopen"
 	PermTakeOver           Permission = "incident.takeover"
 	PermConfigEdit         Permission = "config.edit"
+	PermScenarioInject     Permission = "scenario.inject"
 	PermKillSwitch         Permission = "agent.killswitch"
 )
 
@@ -72,6 +73,7 @@ var permissionMatrix = map[Permission][]Role{
 	PermReopen:             {RoleSRE, RolePlatformEngineer, RoleServiceOwner},
 	PermTakeOver:           {RoleSRE, RolePlatformEngineer},
 	PermConfigEdit:         {RoleSRE, RolePlatformEngineer},
+	PermScenarioInject:     {RoleSRE, RolePlatformEngineer},
 	PermKillSwitch:         {RoleSRE, RolePlatformEngineer},
 }
 

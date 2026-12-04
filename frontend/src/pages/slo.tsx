@@ -11,8 +11,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Pill } from '@/components/ops/badges'
-import { EmptyState, ErrorState, KeyValue, LoadingRows, PageHeader, Panel, Stat } from '@/components/ops/panel'
-import { useOpsMutation, useScenarios, useSlo } from '@/app/queries'
+import { ErrorState, KeyValue, LoadingRows, PageHeader, Panel, Stat } from '@/components/ops/panel'
+import { useBackendObservation, useOpsMutation, useScenarios, useSlo } from '@/app/queries'
 import { useSession } from '@/app/session'
 import { bstDateTime, burn, objectiveLabel, pct, rate } from '@/lib/format'
 
@@ -55,11 +55,15 @@ function Comparison({ draft, saved, scenarioId }: { draft: SloConfig; saved: Slo
 
 export function SloPage() {
   const { api, actor } = useSession()
+  const live = api.mode === 'live'
+  const canEdit = !live || actor.role === 'sre' || actor.role === 'platform'
   const q = useSlo()
   const scenarios = useScenarios()
   const [draft, setDraft] = useState<SloConfig | null>(null)
   const [scenarioId, setScenarioId] = useState('A')
   const [objectiveText, setObjectiveText] = useState('')
+  const observation = useBackendObservation(scenarioId, q.data?.version)
+  const indicator = observation.data?.indicator
 
   // Reset the draft whenever a new saved config arrives (adjusting state during render, not in an effect).
   const [syncedFrom, setSyncedFrom] = useState<SloConfig | undefined>(undefined)
@@ -70,19 +74,10 @@ export function SloPage() {
   }
 
   const save = useOpsMutation(
-    (d: SloConfig) => api.updateSlo({ objective: d.objective, windowDays: d.windowDays, burnPolicy: d.burnPolicy, exclusions: d.exclusions }, actor),
-    (c) => `Saved v${c.version}: every incident recomputed from stored data`,
+    (d: SloConfig) => api.updateSlo(d, actor),
+    (c) => `Saved v${c.version}: the saved policy is used for subsequent SLI calculations`,
   )
   const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(q.data), [draft, q.data])
-
-  if (api.mode === 'live') return (
-    <>
-      <PageHeader title="SLO and policy" />
-      <EmptyState title="SLO configuration is unavailable on this backend">
-        The current Go backend has scaffolded SLO reads and updates. Preview mode has a fixture-based editor.
-      </EmptyState>
-    </>
-  )
 
   if (q.isError) return <ErrorState title={describeError(q.error).title} />
   if (!draft || !q.data) return <LoadingRows rows={6} />
@@ -97,7 +92,7 @@ export function SloPage() {
     <>
       <PageHeader
         title="SLO and policy"
-        description="Objective, budget window, exclusions and burn ladder are configuration. Saving recomputes every incident from stored data."
+        description={live ? "Save the policy to recalculate the selected fixture on the live server." : "Edit the objective, budget window and exclusions to recompute the indicator."}
         actions={
           <>
             <Button
@@ -110,15 +105,16 @@ export function SloPage() {
             >
               <Undo2 /> Discard
             </Button>
-            <Button onClick={() => save.mutate(draft)} disabled={!dirty || !objectiveValid || save.isPending}>
+            <Button onClick={() => save.mutate(draft)} disabled={!canEdit || !dirty || !objectiveValid || save.isPending}>
               <Save /> Save and recompute
             </Button>
           </>
         }
       />
 
-      <div className="grid gap-6 xl:grid-cols-[1fr_1fr]">
-        <div className="space-y-6">
+      {!canEdit ? <p className="mb-4 text-sm text-muted-foreground">Choose an SRE or platform engineer to save changes.</p> : null}
+      <div className="grid gap-6 xl:grid-cols-2">
+        <div className="min-w-0 space-y-6">
           <Panel title={`Objective for ${draft.service}`} tag="R1" description={`Version ${q.data.version}, last changed by ${q.data.updatedBy} at ${bstDateTime(q.data.updatedAt)}`}>
             <div className="grid gap-5 sm:grid-cols-2">
               <div>
@@ -183,7 +179,7 @@ export function SloPage() {
           </Panel>
 
           <Panel title="Burn ladder" description="Fixed by the statement. All four tiers produce a visible, recorded decision.">
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto"><table className="w-full text-sm">
               <thead>
                 <tr className="border-b bg-surface-raised text-left text-xs text-muted-foreground">
                   <th className="py-2 pr-3 font-medium">Tier</th>
@@ -202,10 +198,10 @@ export function SloPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
             <div className="mt-4">
               <Label className="text-xs text-muted-foreground">Windows longer than the fixture</Label>
-              <ToggleGroup type="single" variant="outline" className="mt-1.5" value={draft.burnPolicy} onValueChange={(v) => v && setDraft({ ...draft, burnPolicy: v as BurnPolicy })}>
+              <ToggleGroup type="single" variant="outline" className="mt-1.5 flex-wrap" value={draft.burnPolicy} onValueChange={(v) => v && setDraft({ ...draft, burnPolicy: v as BurnPolicy })}>
                 <ToggleGroupItem value="assume_held" size="sm">
                   Rate held (Appendix C)
                 </ToggleGroupItem>
@@ -219,11 +215,11 @@ export function SloPage() {
 
         <div className="space-y-6">
           <Panel
-            title="Effect of the draft"
-            description={dirty ? 'Unsaved changes, computed from the same stored requests' : 'No unsaved changes'}
+            title={live ? "Saved server calculation" : "Effect of the draft"}
+            description={live ? (dirty ? 'Save to recalculate with the draft policy.' : `Using saved policy v${q.data.version}`) : dirty ? 'Unsaved changes, computed from the same stored requests' : 'No unsaved changes'}
             actions={
               <Select value={scenarioId} onValueChange={setScenarioId}>
-                <SelectTrigger size="sm" className="w-[220px]" aria-label="Scenario to preview">
+                <SelectTrigger size="sm" className="w-[min(220px,64vw)]" aria-label="Scenario to preview">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -238,7 +234,17 @@ export function SloPage() {
               </Select>
             }
           >
-            {api.mode === 'preview' ? <Comparison draft={draft} saved={q.data} scenarioId={scenarioId} /> : <p className="text-sm text-muted-foreground">Save to recompute on the server; the incident views update on their next refresh.</p>}
+            {!live ? <Comparison draft={draft} saved={q.data} scenarioId={scenarioId} /> : observation.isError ? (
+              <ErrorState title={describeError(observation.error).title} />
+            ) : indicator ? (
+              <KeyValue items={[
+                ['Edge SLI', pct(indicator.sli, 3)],
+                ['User-visible error rate', rate(indicator.visibleErrorRate)],
+                ['Burn (5 min)', burn(indicator.singleWindowBurn)],
+                ['Page decision', indicator.pages ? 'Pages' : 'No page'],
+                ['Policy version', indicator.configVersion],
+              ]} />
+            ) : <LoadingRows rows={3} />}
           </Panel>
 
           <Panel title="Safety policy" description="Read by the safety chain on every proposed action">
