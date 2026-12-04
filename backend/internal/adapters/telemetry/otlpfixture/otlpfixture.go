@@ -205,15 +205,43 @@ func LoadFile(path, id string) (*advanced.Scenario, error) {
 	if f.Scenario != "" && !strings.HasPrefix(id, "variant:") {
 		id = f.Scenario
 	}
+	sc, err := translate(f, id)
+	if err != nil {
+		return nil, fmt.Errorf("advanced fixtures: %s: %w", filepath.Base(path), err)
+	}
+	return sc, nil
+}
+
+// Parse translates a document in the advanced-fixture format that did not come from a
+// file: the live ingest path assembles one from pushed batches (adapters/telemetry/ingest).
+// The id is kept as given.
+func Parse(raw []byte, id string) (*advanced.Scenario, error) {
+	var f rawFile
+	if err := json.Unmarshal(raw, &f); err != nil {
+		return nil, err
+	}
+	return translate(f, id)
+}
+
+// evidenceTag turns a scenario id into the prefix of its evidence IDs (MET-I-01,
+// MET-http2-01, MET-LIVE-checkout-01).
+func evidenceTag(id string) string {
+	if t, ok := strings.CutPrefix(id, "live:"); ok {
+		return "LIVE-" + t
+	}
+	return strings.TrimPrefix(id, "variant:")
+}
+
+func translate(f rawFile, id string) (*advanced.Scenario, error) {
 	start, err := time.Parse(time.RFC3339, f.Window.Start)
 	if err != nil {
-		return nil, fmt.Errorf("advanced fixtures: %s: window.start: %w", filepath.Base(path), err)
+		return nil, fmt.Errorf("window.start: %w", err)
 	}
 	step := time.Duration(f.Window.StepSeconds) * time.Second
 	if step <= 0 {
 		step = time.Minute
 	}
-	tag := strings.TrimPrefix(id, "variant:")
+	tag := evidenceTag(id)
 	sc := &advanced.Scenario{ID: id, Title: f.Title, Start: start.UTC(), Step: step, Points: f.Window.Points, MeshMode: f.Context.MeshMode,
 		Protocol: f.Context.Protocol, Controllers: f.Context.Controllers, StatsMatcher: f.Context.StatsMatcher.Inclusion, Notes: f.Notes}
 

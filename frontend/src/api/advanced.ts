@@ -157,7 +157,8 @@ export interface PlatformSlo {
 
 export const REVERT_FAIL_STEPS = ['create_branch', 'commit', 'open_pr', 'ci', 'merge', 'sync'] as const
 
-const enc = encodeURIComponent
+// Keep ':' literal: live datasets are scenarios named "live:<id>", and the API matches the colon as written.
+const enc = (id: string) => encodeURIComponent(id).replace(/%3A/gi, ':')
 
 export const advancedApi = {
   list: async () => (await request<{ items: AdvancedScenario[] | null; label?: string }>('GET', '/advanced/scenarios')).items ?? [],

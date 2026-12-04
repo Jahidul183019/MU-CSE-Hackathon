@@ -90,6 +90,7 @@ func NewRouter(d Deps) http.Handler {
 		s.mountAgent(api)                       // routes_agent.go (M3)
 		s.mountAdvanced(api)                    // routes_advanced.go (Part II: R8-R10, scenarios I-Q)
 		api.Get("/platform/slo", s.platformSLO) // routes_platform.go (R13: own SLO + dead-man's switch)
+		s.mountIngest(api)                      // routes_ingest.go (live data input, predictions, compare)
 		// routes_lab.go: streamed, so signed-in + rate limited but not wrapped by the Idempotency-Key middleware.
 		api.With(s.requireUser, s.rateLimit).Post("/lab/concurrency", s.runConcurrencyLab)
 	})

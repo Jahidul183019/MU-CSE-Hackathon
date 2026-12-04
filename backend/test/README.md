@@ -14,6 +14,7 @@ All tests use the standard `go test` runner. No external test framework is used.
 | `test/core/saga` | Unit | R11 Saga runner: reverse compensation, failed-undo escalation, the field-level PR, and the Git saga against the simulated host. |
 | `test/core/selfobs` | Unit | R13: the platform's own SLO, budget spend, the dead-man's switch, no-data handling, and outbox freshness. |
 | `test/core/safety` | Unit | The safety chain: each guard and the order the guards run in. |
+| `test/ingest` | Seed oracle + perturbation | Live input (split by signal, chunked in time, shuffled, partly as Prometheus samples, with a replayed batch) reproduces the seed prediction for all 19 scenarios and variants. Distorted input (time shift, old semconv, gaps, resets, missing stats/traces, injected text, duplicates, short windows, malformed batches) is handled as predicted in `docs/LIVE_DATA.md`. |
 | `test/adapters/telemetry` | Contract | The OTLP fixture adapter turns vendor formats into domain types: span kinds, status codes, log service, evidence IDs, gaps as nil, the 4 change sources, and actor kinds. |
 | `test/adapters/reasoning` | Contract | The reasoning adapters honour the Reasoning port. |
 | `test/workflow` | Integration (in-process) | The Part I incident chain end to end on scenarios A–R, against the memory store. |
@@ -102,6 +103,11 @@ go test ./test/arch/                            # hexagon boundary
 | R13 | `/metrics` exposes `chabagan_deadman_firing` | `TestPlatformSLOAndDeadMan` |
 | R14 | Injecting writes `indicator_computed` and `cause_attributed` to the history | `internal/http` `TestAdvancedInjectDeclaresAndRecordsHistory` |
 | R17 | Replaying an inject with the same Idempotency-Key does not create a second incident | `TestAdvancedInjectDeclaresAndRecordsHistory` |
+| Live | Real-shaped input reproduces every seed prediction (19/19) | `test/ingest` `TestLiveInputReproducesEverySeedPrediction`, `TestWholeFileBundleReproducesPrediction` |
+| Live | Distortions handled as predicted (time shift, semconv, gap, reset, stats/traces missing, injection, duplicates, 6 h window, malformed) | `test/ingest` `perturb_test.go` (10 tests) |
+| Live | Ingest API: push, analyze, compare MATCH/DIFF, inject; 422/403/404/oversize; AI cross-check agrees on I | `internal/http` `TestIngestPushAnalyzeCompare`, `TestIngestRejections`, `TestIngestAICrossCheckAgreesOnSeedI` |
+| Live | Corner cases found by probing the stack: unreadable batch refused before it can poison a dataset, trailing JSON, negative counters, timestamps outside 2000–2100, 7-day window cap, re-create conflict, empty dataset never "healthy" | `internal/http` `TestIngestCornerCases` |
+| Live | End to end on the running stack: 185 requests, 1,038 assertions (auth, boundaries, formats, idempotency race, size and rate limits) | `node postman/run_collection.mjs`, `python tools/send_live.py <id>` |
 | §19 | The hexagon boundary holds | `test/arch` `TestCoreImportsOnlyStdlibAndCore` |
 
 Part I (R1–R6, R14–R17) is covered by `test/workflow`, the `internal/http` route tests and `scripts/acceptance_cp2.py`. The matrix for those is in `docs/TEST_PLAN.md`.
