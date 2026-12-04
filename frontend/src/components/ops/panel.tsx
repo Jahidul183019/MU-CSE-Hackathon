@@ -54,7 +54,7 @@ export function Stat({
       <div className="text-[13px] text-muted-foreground">{label}</div>
       <div
         className={cn(
-          'mt-1 text-2xl leading-8 font-semibold tracking-tight tabular',
+          'mt-1 font-display text-2xl leading-8 font-semibold tracking-tight tabular',
           tone === 'critical' && 'text-critical',
           tone === 'good' && 'text-good',
           tone === 'warning' && 'text-warning',

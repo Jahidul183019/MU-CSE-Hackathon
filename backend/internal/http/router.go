@@ -53,6 +53,8 @@ type Deps struct {
 	Advanced *AdvancedDeps
 	// Platform feeds R13 self-observation (routes_platform.go).
 	Platform PlatformDeps
+	// Lab feeds the concurrency lab (routes_lab.go).
+	Lab LabDeps
 }
 
 type server struct {
@@ -89,6 +91,8 @@ func NewRouter(d Deps) http.Handler {
 		s.mountAdvanced(api)                    // routes_advanced.go (Part II: R8-R10, scenarios I-Q)
 		api.Get("/platform/slo", s.platformSLO) // routes_platform.go (R13: own SLO + dead-man's switch)
 		s.mountIngest(api)                      // routes_ingest.go (live data input, predictions, compare)
+		// routes_lab.go: streamed, so signed-in + rate limited but not wrapped by the Idempotency-Key middleware.
+		api.With(s.requireUser, s.rateLimit).Post("/lab/concurrency", s.runConcurrencyLab)
 	})
 	return r
 }
