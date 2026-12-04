@@ -360,6 +360,38 @@ func mechanismMatches(mech string, c domain.ChangeEvent) bool {
 	return false
 }
 
+// breakerOf names the Envoy overflow counter of the circuit breaker each connectionPool
+// field sets. weight: the pending/active breakers answer the UO 503s themselves; the
+// connection breaker fires first and only queues, so it is weaker evidence.
+var breakerOf = []struct {
+	field, counter string
+	weight         float64
+}{
+	{"http1MaxPendingRequests", "envoy_cluster_upstream_rq_pending_overflow", 1},
+	{"http2MaxRequests", "envoy_cluster_upstream_rq_active_overflow", 1},
+	{"maxConnections", "envoy_cluster_upstream_cx_overflow", 0.5},
+}
+
+// trippedBreaker says whether the breaker a change sets measurably overflowed in the window,
+// so a commit that touches several limits at once is attributed to the one that tripped, by
+// measurement and never by the order the change records arrived in.
+func trippedBreaker(s *Scenario, field string) (counter string, rose float64, weight float64) {
+	for _, b := range breakerOf {
+		if strings.HasSuffix(field, b.field) {
+			sel := s.selectSeries(b.counter, map[string]string{}, false)
+			if sel.empty() {
+				return b.counter, 0, 0
+			}
+			v, _ := sel.sum(0, s.Points)
+			if v > 0 {
+				return b.counter, v, b.weight
+			}
+			return b.counter, 0, 0
+		}
+	}
+	return "", 0, 0
+}
+
 func rankChanges(s *Scenario, a *Analysis, ref time.Time) {
 	callee := a.Callee
 	counts := map[string]*SourceSearched{}
@@ -439,6 +471,12 @@ func rankChanges(s *Scenario, a *Analysis, ref time.Time) {
 			score += 4
 			reasons = append([]string{"mechanism: " + a.Mechanism + " is produced by a change to " + nonEmpty(c.Field, c.ObjectKind)}, reasons...)
 		}
+		if a.Mechanism == MechPoolOverflow || a.Mechanism == MechLatency {
+			if counter, rose, w := trippedBreaker(s, c.Field); w > 0 {
+				score += w
+				reasons = append(reasons, fmt.Sprintf("measured: %s rose by %.0f, the breaker this field sets tripped", counter, rose))
+			}
+		}
 		score += 1 / (1 + age.Hours()) // recency only breaks ties
 		reasons = append(reasons, fmt.Sprintf("live %s before the onset (recency only breaks ties)", age.Round(time.Minute)))
 		if c.Source != domain.ChangeSourceGit {
@@ -448,7 +486,20 @@ func rankChanges(s *Scenario, a *Analysis, ref time.Time) {
 			To: c.CurrentValue, At: live.Format(time.RFC3339), Score: round(score, 3), Mechanism: mm, OnPath: true,
 			Authorship: authorship(c), Reasons: reasons})
 	}
-	sort.SliceStable(a.Candidates, func(i, j int) bool { return a.Candidates[i].Score > a.Candidates[j].Score })
+	// Equal scores are ordered by content, never by the order the change records arrived in.
+	sort.SliceStable(a.Candidates, func(i, j int) bool {
+		x, y := a.Candidates[i], a.Candidates[j]
+		if x.Score != y.Score {
+			return x.Score > y.Score
+		}
+		if x.At != y.At {
+			return x.At > y.At
+		}
+		if x.Object != y.Object {
+			return x.Object < y.Object
+		}
+		return x.Field < y.Field
+	})
 	for _, src := range []string{"git", "gitops", "k8s_audit", "feature_flag"} {
 		a.Sources = append(a.Sources, *counts[src])
 	}

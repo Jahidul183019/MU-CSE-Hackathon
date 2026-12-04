@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, FileJson, Upload, X } from 'lucide-react'
 import { advancedApi, VERDICT_LABEL, VERDICT_TONE, type Verdict } from '@/api/advanced'
-import { detectKind, INGEST_KINDS, liveApi, type IngestKind, type PushResult } from '@/api/live'
+import { detectKind, INGEST_KINDS, liveApi, type AiCheck, type IngestKind, type PushResult } from '@/api/live'
 import { describeError } from '@/api/errors'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -33,6 +33,8 @@ const KIND_HINT: Record<IngestKind, string> = {
   bundle: 'A whole incident window in the advanced-fixture shape',
 }
 
+const REAL_LIFE_I = ['01-metrics-grid.json', '02-metrics-samples.json', '03-traces.json', '04-logs.json', '05-changes.json']
+
 const kb = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 const defaultId = () => `judge-${new Date().toISOString().slice(5, 19).replace(/[-T:]/g, '')}`
 
@@ -61,11 +63,10 @@ function UploadPanel({ onDone }: { onDone: (id: string) => void }) {
     const read = await Promise.all(Array.from(files).map(readEntry))
     setEntries((cur) => [...cur, ...read])
   }
-  const sample = async () => {
-    const res = await fetch('/samples/seed-I-bundle.json')
-    const blob = await res.blob()
-    await add([new File([blob], 'seed-I-bundle.json', { lastModified: 1 })])
-  }
+  const fetchFiles = async (paths: string[]) =>
+    add(await Promise.all(paths.map(async (p) => new File([await (await fetch(p)).blob()], p.split('/').pop() ?? p, { lastModified: 1 }))))
+  const sample = () => fetchFiles(['/samples/seed-I-bundle.json'])
+  const realLife = () => fetchFiles(REAL_LIFE_I.map((f) => `/samples/real-life-i/${f}`))
   const patch = (i: number, p: Partial<Entry>) => setEntries((cur) => cur.map((e, j) => (j === i ? { ...e, ...p } : e)))
   const validId = /^[a-z0-9][a-z0-9-]{0,47}$/.test(id)
   const sendable = entries.filter((e) => e.kind && e.doc !== undefined)
@@ -131,7 +132,7 @@ function UploadPanel({ onDone }: { onDone: (id: string) => void }) {
         <input ref={input} type="file" accept=".json,application/json" multiple className="hidden" onChange={(e) => { if (e.target.files) void add(e.target.files); e.target.value = '' }} />
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        No export at hand? <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => void sample()} disabled={busy}>Use a sample file</button> (the organiser's seed I window, sent as live input: the result must match the prediction).
+        No export at hand? <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => void realLife()} disabled={busy}>Use real-life sample files</button> (seed I as an exporter sends it: target labels, shuffled samples in mixed time formats, a retried change, an injected instruction; expect I must MATCH) or <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => void sample()} disabled={busy}>the seed I bundle</button>.
       </p>
 
       {entries.length ? (
@@ -192,6 +193,48 @@ function LiveVerdict({ id }: { id: string }) {
             ['Ruled out', `${a.ruled_out?.length ?? 0} look-alike change${a.ruled_out?.length === 1 ? '' : 's'}`],
             ['Gaps', a.gaps?.length ? a.gaps.join(' · ') : 'none'],
           ]} />
+        </div>
+      ) : null}
+    </Panel>
+  )
+}
+
+const AGREEMENT: Record<AiCheck['agreement'], { label: string; tone: 'good' | 'warning' | 'info' | 'neutral' }> = {
+  agree: { label: 'AI agrees', tone: 'good' },
+  disagree: { label: 'AI disagrees: human review', tone: 'warning' },
+  not_applicable: { label: 'Not applicable', tone: 'neutral' },
+  unavailable: { label: 'AI unavailable', tone: 'info' },
+}
+
+function AiCrossCheck({ id }: { id: string }) {
+  const q = useQuery({ queryKey: ['live', 'ai', id], queryFn: () => liveApi.aiCheck(id), retry: false, staleTime: 60_000 })
+  const c = q.data
+  const r = c?.reading
+  const a = AGREEMENT[c?.agreement ?? 'unavailable']
+  return (
+    <Panel
+      title="LLM cross-check"
+      description="The model reads the dataset's proxy logs on its own (guardrails on, injected text flagged) and names a failure mode. The measured mechanism always decides; a disagreement asks a human."
+    >
+      {q.isLoading ? <LoadingRows rows={3} /> : null}
+      {q.isError ? <ErrorState title={describeError(q.error).title} detail={describeError(q.error).detail} /> : null}
+      {c ? (
+        <div className="space-y-3 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <Pill tone={a.tone} dot>{a.label}</Pill>
+            {r ? <Pill>{r.decided_by === 'ai' ? `${r.adapter ?? 'model'} · ${r.model ?? ''}` : `decided by ${r.decided_by}`}</Pill> : null}
+            {r?.needs_review ? <Pill tone="warning">needs review</Pill> : null}
+          </div>
+          <p className="leading-relaxed">{c.reason}</p>
+          <KeyValue items={[
+            ['Measured mechanism', <span key="e" className="font-mono text-xs">{c.expected_mode || '--'}</span>],
+            ['AI reading', <span key="f" className="font-mono text-xs">{r?.reading.failure_mode ?? '--'}{r?.reading.evidence_strength ? ` (${r.reading.evidence_strength})` : ''}</span>],
+            ['Evidence cited', r?.reading.evidence_ids?.length ? r.reading.evidence_ids.join(', ') : '--'],
+            ['Injected text flagged', r?.reading.injection_suspected_ids?.length ? r.reading.injection_suspected_ids.join(', ') : 'none'],
+            ['Log lines sent', String(c.records_sent)],
+            ['Cost', r ? `${r.tokens_used ?? 0} tokens · ${r.timing?.total_ms ?? 0} ms${r.cached ? ' · cached' : ''}` : '--'],
+          ]} />
+          {r?.reading.rationale ? <p className="text-xs leading-relaxed text-muted-foreground">{r.reading.rationale}</p> : null}
         </div>
       ) : null}
     </Panel>
@@ -300,6 +343,7 @@ function DatasetDetail({ id }: { id: string }) {
         <div className="grid gap-6 xl:grid-cols-2">
           <LiveVerdict id={id} />
           <Compare id={id} />
+          <AiCrossCheck id={id} />
         </div>
       ) : null}
     </div>

@@ -1,0 +1,396 @@
+[
+  {
+    "case": "i",
+    "expect": "I",
+    "stress": "none",
+    "predicted": "MATCH 17/17",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "i-gaps",
+    "expect": "I",
+    "stress": "gaps",
+    "predicted": "DIFF on no_data_alerts only",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "i-restart",
+    "expect": "I",
+    "stress": "restart",
+    "predicted": "DIFF on counter_resets only",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "i-notraces",
+    "expect": "I",
+    "stress": "notraces",
+    "predicted": "DIFF on gaps only",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "j",
+    "expect": "J",
+    "stress": "none",
+    "predicted": "MATCH 17/17",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "k",
+    "expect": "K",
+    "stress": "none",
+    "predicted": "MATCH 17/17",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "k-gaps",
+    "expect": "K",
+    "stress": "gaps",
+    "predicted": "DIFF on no_data_alerts only",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "k-restart",
+    "expect": "K",
+    "stress": "restart",
+    "predicted": "DIFF on counter_resets only",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "k-notraces",
+    "expect": "K",
+    "stress": "notraces",
+    "predicted": "DIFF on gaps only",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "l",
+    "expect": "L",
+    "stress": "none",
+    "predicted": "MATCH 17/17",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "m",
+    "expect": "M",
+    "stress": "none",
+    "predicted": "MATCH 17/17",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "m-gaps",
+    "expect": "M",
+    "stress": "gaps",
+    "predicted": "DIFF on no_data_alerts only",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "m-restart",
+    "expect": "M",
+    "stress": "restart",
+    "predicted": "DIFF on counter_resets only",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "m-notraces",
+    "expect": "M",
+    "stress": "notraces",
+    "predicted": "DIFF on gaps only",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "n",
+    "expect": "N",
+    "stress": "none",
+    "predicted": "MATCH 17/17",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "o",
+    "expect": "O",
+    "stress": "none",
+    "predicted": "MATCH 17/17",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "o-gaps",
+    "expect": "O",
+    "stress": "gaps",
+    "predicted": "DIFF on no_data_alerts only",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "o-restart",
+    "expect": "O",
+    "stress": "restart",
+    "predicted": "DIFF on counter_resets only",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "o-notraces",
+    "expect": "O",
+    "stress": "notraces",
+    "predicted": "DIFF on gaps only",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "p",
+    "expect": "P",
+    "stress": "none",
+    "predicted": "MATCH 17/17",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "q",
+    "expect": "Q",
+    "stress": "none",
+    "predicted": "MATCH 17/17",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "v-ambient-waypoint",
+    "expect": "variant:ambient-waypoint",
+    "stress": "none",
+    "predicted": "MATCH 17/17",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "v-authorship-ambiguity",
+    "expect": "variant:authorship-ambiguity",
+    "stress": "none",
+    "predicted": "MATCH 17/17",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "v-gitops-flux-slow",
+    "expect": "variant:gitops-flux-slow",
+    "stress": "none",
+    "predicted": "MATCH 17/17",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "v-gitops-revert-conflict",
+    "expect": "variant:gitops-revert-conflict",
+    "stress": "none",
+    "predicted": "MATCH 17/17",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "v-gitops-sync-window",
+    "expect": "variant:gitops-sync-window",
+    "stress": "none",
+    "predicted": "MATCH 17/17",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "v-http2",
+    "expect": "variant:http2",
+    "stress": "none",
+    "predicted": "MATCH 17/17",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "v-latency-queueing",
+    "expect": "variant:latency-queueing",
+    "stress": "none",
+    "predicted": "MATCH 17/17",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "v-outlier-full",
+    "expect": "variant:outlier-full",
+    "stress": "none",
+    "predicted": "MATCH 17/17",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "v-outlier-partial",
+    "expect": "variant:outlier-partial",
+    "stress": "none",
+    "predicted": "MATCH 17/17",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "05-changes.json"
+    ]
+  },
+  {
+    "case": "v-stats-missing",
+    "expect": "variant:stats-missing",
+    "stress": "none",
+    "predicted": "MATCH 17/17",
+    "files": [
+      "01-metrics-grid.json",
+      "02-metrics-samples.json",
+      "03-traces.json",
+      "04-logs.json",
+      "05-changes.json"
+    ]
+  }
+]

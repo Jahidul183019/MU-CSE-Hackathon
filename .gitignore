@@ -27,3 +27,6 @@ frontend/dist/
 # ---- security tooling (M3) ----
 strix_runs/
 security/reports/raw/
+
+# Real-life live-data cases: ~107 MB, regenerated deterministically by tools/make_live_cases.py
+postman/data/
