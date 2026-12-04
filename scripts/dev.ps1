@@ -6,7 +6,7 @@
   .\scripts\dev.ps1 demo-reset
   .\scripts\dev.ps1 test
 #>
-param([Parameter(Position = 0)][ValidateSet('up', 'down', 'restart', 'logs', 'ps', 'seed', 'demo-reset', 'smoke', 'failover-demo', 'test', 'lint', 'help')][string]$Command = 'help')
+param([Parameter(Position = 0)][ValidateSet('up', 'down', 'restart', 'logs', 'ps', 'seed', 'demo-reset', 'smoke', 'failover-demo', 'ai-eval', 'ai-record', 'test', 'lint', 'help')][string]$Command = 'help')
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -26,6 +26,8 @@ switch ($Command) {
   'seed'          { docker @compose --profile tools run --rm seed /app/seed }
   'demo-reset'    { docker @compose --profile tools run --rm seed /app/seed -reset; docker @compose restart api-1 api-2 worker }
   'smoke'         { python scripts/smoke_test.py }
+  'ai-eval'       { python scripts/ai_eval.py --runs 3 --report }
+  'ai-record'     { python scripts/ai_eval.py --runs 2 --record }
   'failover-demo' {
     docker @compose stop api-1
     1..6 | ForEach-Object { $r = Invoke-WebRequest -UseBasicParsing http://localhost:8080/api/incidents; "GET /api/incidents -> $($r.StatusCode) served by $($r.Headers['X-Instance'])" }

@@ -156,13 +156,14 @@ func (c *Client) Model() string { return c.cfg.Model }
 func (c *Client) Warm(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.cfg.BaseURL+"/models", nil)
+	// G704: the base URL is operator config (env), validated as https in New; it never comes from a request.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.cfg.BaseURL+"/models", nil) //nolint:gosec // see above
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
 	start := time.Now()
-	res, err := c.http.Do(req)
+	res, err := c.http.Do(req) //nolint:gosec // G704: fixed, validated base URL (see above)
 	if err != nil {
 		return fmt.Errorf("metallm warm-up: %w", errors.Unwrap(err))
 	}
@@ -288,7 +289,7 @@ func (c *Client) post(ctx context.Context, body []byte) (json.RawMessage, int, e
 		}
 		return nil, 0, unavailable("network", "could not reach the model API", 0)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 	if err != nil {
 		return nil, 0, unavailable("network", "the model response was cut off", res.StatusCode)
