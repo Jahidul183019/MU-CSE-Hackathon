@@ -19,9 +19,6 @@ WORKDIR /app
 COPY --from=build /out/ /app/
 COPY config/platform.example.yaml config/ai-recordings.json /app/config/
 COPY fixtures/corrected/ /app/fixtures/corrected/
-# Scenario Q (prompt injection) and R (faulty model) read these two files next to corrected/
-# (fixture.CheckpointInputs: <FIXTURES_DIR>/../advanced, <FIXTURES_DIR>/../agentic). Without them
-# the hosted Q and R buttons answer 503.
 COPY fixtures/advanced/scenario-Q.json /app/fixtures/advanced/scenario-Q.json
 COPY fixtures/agentic/llm-faults.json /app/fixtures/agentic/llm-faults.json
 USER app

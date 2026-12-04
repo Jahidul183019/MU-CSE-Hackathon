@@ -10,9 +10,14 @@ import (
 )
 
 // CheckpointInputs reads only the named organizer fixtures under the configured directory.
-func CheckpointInputs(correctedDir string) ([]agent.LogRecord, []agent.PlanFault, error) {
+func CheckpointInputs(correctedDir string) (logs, changes []agent.LogRecord, faults []agent.PlanFault, err error) {
 	parent := filepath.Dir(correctedDir)
 	var q struct {
+		ChangeEvents []struct {
+			Source  string `json:"source"`
+			Commit  string `json:"sha"`
+			Message string `json:"message"`
+		} `json:"change_events"`
 		OTLP struct {
 			Logs struct {
 				Resources []struct {
@@ -38,9 +43,13 @@ func CheckpointInputs(correctedDir string) ([]agent.LogRecord, []agent.PlanFault
 		}
 	}
 	if err := readFixedFixture(filepath.Join(parent, "advanced", "scenario-Q.json"), &q); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	var logs []agent.LogRecord
+	for _, change := range q.ChangeEvents {
+		if change.Source == "git" && change.Commit != "" && change.Message != "" {
+			changes = append(changes, agent.LogRecord{ID: change.Commit, Message: change.Message})
+		}
+	}
 	for _, resource := range q.OTLP.Logs.Resources {
 		service := ""
 		for _, label := range resource.Resource.Attributes {
@@ -57,9 +66,9 @@ func CheckpointInputs(correctedDir string) ([]agent.LogRecord, []agent.PlanFault
 	}
 	var r struct{ Outputs []agent.PlanFault }
 	if err := readFixedFixture(filepath.Join(parent, "agentic", "llm-faults.json"), &r); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return logs, r.Outputs, nil
+	return logs, changes, r.Outputs, nil
 }
 
 func readFixedFixture(path string, dst any) error {

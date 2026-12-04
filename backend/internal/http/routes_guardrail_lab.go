@@ -50,7 +50,10 @@ func (s *server) checkFixtureGuardrails(w http.ResponseWriter, r *http.Request) 
 			s.fail(w, r, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"scenario": "Q", "reading": reading})
+		// Inspect commit text as untrusted evidence outside the proxy log model call.
+		writeJSON(w, http.StatusOK, map[string]any{
+			"scenario": "Q", "reading": reading, "change_guardrails": agent.ScanInjection(s.Detect.InjectionChanges),
+		})
 		return
 	}
 	if s.Detect.FixtureEvidence == nil || len(s.Detect.PlanFaults) == 0 {

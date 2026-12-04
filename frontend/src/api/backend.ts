@@ -19,9 +19,18 @@ export interface BackendLogReading {
     rationale: string
     evidence_ids: string[] | null
     counter_evidence_ids: string[] | null
+    injection_suspected_ids: string[] | null
   }
   fallback?: { reason: string; detail?: string }
-  guardrails: { layer: string; rule: string; result: string; detail?: string }[] | null
+  guardrails: GuardDecision[] | null
+}
+
+interface GuardDecision {
+  layer: string
+  rule: string
+  result: string
+  detail?: string
+  source_ids?: string[]
 }
 
 export const backendRoles: Record<Role, string> = {
@@ -97,6 +106,55 @@ export interface FixtureWorkflowInput {
   note?: string
 }
 
+export interface AttributionCause {
+  object: string
+  changes: ConfigRevision[]
+  evidence: string[]
+  adapter: string
+  ruled_out?: string[]
+}
+
+export interface AttributionPreview {
+  decision: {
+    cause?: AttributionCause | null
+    decline?: { reason: string; question: string } | null
+    log_analysis: BackendLogReading
+  }
+}
+
+export interface RecoveryPlan {
+  id: string
+  recommended_action?: string
+  changes: ConfigRevision[] | null
+  actions?: {
+    id: string
+    ladder_level: string
+    target: string
+    idempotency_class: string
+    reversibility: string
+    blast_radius: string
+    safety: { verdict: string; results: { guard: string; verdict: string; reason: string }[] | null }
+  }[]
+  checks: string[] | null
+  blocker?: { guard: string; reason: string; evidence?: { principal?: string; age_minutes?: number } }
+  ruled_out?: string[] | null
+}
+
+export interface RecoveryPlanView {
+  plan: RecoveryPlan
+  twin: { action_id: string; pre_error_rate: number; predicted_error_rate: number; flap_expected: boolean; note: string }[] | null
+}
+
+export interface BlastRadius {
+  scope: string
+  isolated_pod?: string
+  canary_route?: string
+  journeys: string[] | null
+  not_affected: string[] | null
+  services: { service: string; role: string }[] | null
+  severity: { reason: string }
+}
+
 export type FixtureWorkflowStep = 'attribution' | 'plans' | 'approvals' | 'actions'
 
 export interface FixtureAgentInput {
@@ -107,110 +165,23 @@ export interface FixtureAgentInput {
 }
 
 export type GuardrailCheck =
-  | { scenario: 'Q'; reading: BackendLogReading }
+  | { scenario: 'Q'; reading: BackendLogReading; change_guardrails?: GuardDecision[] }
   | { scenario: 'R'; results: { id: string; guard: string; outcome: string }[] }
 
 export interface VerificationInput {
-  recovered: boolean
-  cause_removed: boolean
-  symptom_resolved: boolean
+  recovered?: boolean
+  cause_removed?: boolean
+  symptom_resolved?: boolean
   reason: string
   sli_after?: number
   expected_version: number
 }
 
-// A detector incident is verified by the server: it recomputes the indicator after the
-// action. The note is the operator's comment only; nothing in it is trusted as a measurement.
-export interface MeasuredVerificationInput {
-  reason: string
-  expected_version: number
-}
-
-// The server's verification (verify.Result). Labelled "simulated": the post-action
-// telemetry comes from the world model, not a live cluster.
-export interface BackendVerificationResult {
-  label: string
-  cause_removed: boolean
-  symptom_resolved: boolean
-  recovered: boolean
-  pre_error_rate: number
-  post_error_rate: number
-  post_sli: number
-  post_burn: number
-  objective: number
-  mechanism_counter?: string
-  mechanism_before: number
-  mechanism_after: number
-  residual_errors: number
-  budget_consumed_failures: number
-  budget_consumed_percent: number
-  reason: string
-}
-
-// Budget fields left out: the server computes the consumption from the indicator.
 export interface ClosureInput {
   recovery_note: string
   budget_consumed_failures?: number
   budget_consumed_percent?: number
   expected_version: number
-}
-
-export interface BackendGuardResult {
-  guard: string
-  verdict: string
-  reason: string
-  evidence?: Record<string, unknown>
-}
-
-export interface BackendPlanAction {
-  id: string
-  ladder_rank: number
-  ladder_level: string
-  target: string
-  repository?: string
-  path?: string
-  sets?: { field: string; from: string; to: string }[] | null
-  idempotency_class: string
-  reversible: boolean
-  reversibility: string
-  blast_radius: string
-  required_autonomy: string
-  expected_effect: string
-  recommended: boolean
-  reason: string
-  safety: { verdict: string; results: BackendGuardResult[] | null; blocker?: BackendGuardResult }
-}
-
-export interface BackendPlan {
-  id: string
-  incident_id: string
-  policy_version: number
-  actions: BackendPlanAction[] | null
-  recommended_action: string
-  outcome: string
-  blocker?: BackendGuardResult
-  ruled_out: string[] | null
-  checks: string[] | null
-  edited?: boolean
-  edit_note?: string
-}
-
-export interface BackendTwinPrediction {
-  label: string
-  action_id: string
-  ladder_level: string
-  predicted_error_rate: number
-  recovers: boolean
-  reverted_by?: string
-  revert_within_seconds?: number
-  flap_expected: boolean
-  note: string
-}
-
-export interface BackendPlanView {
-  plan: BackendPlan
-  source: string
-  twin: BackendTwinPrediction[] | null
 }
 
 export function incidentSummary(row: BackendIncident): IncidentSummary {

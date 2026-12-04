@@ -10,6 +10,8 @@
 /fixtures/advanced/*
 !/fixtures/advanced/scenario-Q.json
 !/fixtures/agentic
+/fixtures/agentic/*
+!/fixtures/agentic/llm-faults.json
 .env
 .env.*
 backend/certs/*.crt

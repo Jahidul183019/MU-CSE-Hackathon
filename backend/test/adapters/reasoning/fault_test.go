@@ -18,7 +18,7 @@ const fixtures = "../../../../fixtures/corrected"
 // Scenario R: every faulty model output is rejected by a guardrail and the analyzer
 // falls back to the rules, so a bad model never decides.
 func TestFaultAdapterNeverDecides(t *testing.T) {
-	logs, faults, err := fixture.CheckpointInputs(fixtures)
+	logs, _, faults, err := fixture.CheckpointInputs(fixtures)
 	if err != nil {
 		t.Fatal(err)
 	}

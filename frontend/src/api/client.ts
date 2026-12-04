@@ -7,7 +7,7 @@
 // Every mutating call carries an Idempotency-Key, so nginx may retry it on another
 // instance and a double click never applies a side effect twice.
 import { ApiError } from './errors'
-import { backendRoles, historyEvent, incidentSummary, type BackendHistory, type BackendIncident, type BackendIncidentView, type BackendLogReading, type BackendObservation, type BackendPlanView, type BackendUser, type BackendVerificationResult, type ClosureInput, type MeasuredVerificationInput, type FixtureAgentInput, type FixtureWorkflowInput, type FixtureWorkflowStep, type GuardrailCheck, type VerificationInput } from './backend'
+import { backendRoles, historyEvent, incidentSummary, type AttributionPreview, type BackendHistory, type BackendIncident, type BackendIncidentView, type BackendObservation, type BackendUser, type BlastRadius, type ClosureInput, type FixtureAgentInput, type FixtureWorkflowInput, type FixtureWorkflowStep, type GuardrailCheck, type RecoveryPlanView, type VerificationInput } from './backend'
 // The preview engine and its fixtures load only when preview mode is used.
 const engine = () => import('./preview/engine').then((m) => m.previewApi)
 const apiBaseUrl = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '').replace(/\/+$/, '')
@@ -19,7 +19,6 @@ import type {
   Incident,
   IncidentSummary,
   Indicator,
-  LogLine,
   PlatformStatus,
   Role,
   ScenarioInfo,
@@ -41,18 +40,21 @@ export interface ScenarioReplay {
   incident: IncidentSummary | null
 }
 
+export const fixtureActionKey = (incident: string, action: string, role: Role) => `fixture:${incident}:${action}:${role}`
+
 export interface PlatformApi {
   mode: ApiMode
   backend?: {
     users(): Promise<BackendUser[]>
     observation(scenario: string): Promise<BackendObservation>
-    readLogs(incident: string, logs: LogLine[], actor: Actor): Promise<BackendLogReading>
+    previewAttribution(id: string, version: number, actor: Actor): Promise<AttributionPreview>
     incident(id: string): Promise<BackendIncidentView>
-    verification(id: string, input: VerificationInput | MeasuredVerificationInput, actor: Actor): Promise<{ incident: BackendIncident; verification: BackendVerificationResult | object; measured_by?: string }>
+    plan(id: string): Promise<RecoveryPlanView>
+    blastRadius(id: string): Promise<{ blast_radius: BlastRadius }>
+    evidence(id: string): Promise<{ records: object[] }>
+    verification(id: string, input: VerificationInput, actor: Actor): Promise<void>
     closure(id: string, input: ClosureInput, actor: Actor): Promise<void>
-    plan(id: string): Promise<BackendPlanView>
-    // idempotencyKey: pass the original key to resubmit the identical request (a replay).
-    fixtureWorkflow(id: string, step: FixtureWorkflowStep, input: FixtureWorkflowInput, actor: Actor, idempotencyKey?: string): Promise<{ incident: BackendIncident; replayed?: boolean }>
+    fixtureWorkflow(id: string, step: FixtureWorkflowStep, input: FixtureWorkflowInput, actor: Actor): Promise<{ incident: BackendIncident; replayed?: boolean }>
     guardrailCheck(scenario: 'Q' | 'R', actor: Actor): Promise<GuardrailCheck>
     runAgent(id: string, input: FixtureAgentInput, actor: Actor): Promise<HistoryEvent>
   }
@@ -156,14 +158,18 @@ const liveApi: PlatformApi = {
   backend: {
     users: liveUsers,
     observation: (scenario) => request('GET', `/observations?scenario=${encodeURIComponent(scenario)}`),
-    readLogs: (incident, logs, actor) => mutateLive('POST', '/ai/log-reading', { incident_id: incident, logs }, actor),
+    previewAttribution: (id, version, actor) => mutateLive('POST', `/incidents/${encodeURIComponent(id)}/attribution`, {
+      decision: 'preview', expected_version: version,
+    }, actor),
     incident: (id) => request('GET', `/incidents/${encodeURIComponent(id)}`),
+    plan: (id) => request('GET', `/incidents/${encodeURIComponent(id)}/plan`),
+    blastRadius: (id) => request('GET', `/incidents/${encodeURIComponent(id)}/blast-radius`),
+    evidence: (id) => request('GET', `/evidence/${encodeURIComponent(id)}`),
     verification: (id, input, actor) => mutateLive('POST', `/incidents/${encodeURIComponent(id)}/verification`, input, actor),
     closure: (id, input, actor) => mutateLive('POST', `/incidents/${encodeURIComponent(id)}/closure`, input, actor),
-    plan: (id) => request('GET', `/incidents/${encodeURIComponent(id)}/plan`),
-    fixtureWorkflow: (id, step, input, actor, idempotencyKey) => mutateLive(
+    fixtureWorkflow: (id, step, input, actor) => mutateLive(
       'POST', `/incidents/${encodeURIComponent(id)}/${step}`, input, actor,
-      idempotencyKey ?? (step === 'actions' ? `fixture:${id}:${input.action_id}:${actor.role}` : undefined),
+      step === 'actions' && input.action_id ? fixtureActionKey(id, input.action_id, actor.role) : undefined,
     ),
     guardrailCheck: (scenario, actor) => mutateLive('POST', '/ai/guardrail-checks', { scenario }, actor),
     runAgent: async (id, input, actor) => historyEvent((await mutateLive<{ step: BackendHistory }>(
