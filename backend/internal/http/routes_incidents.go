@@ -33,8 +33,13 @@ func (s *server) mountIncidents(api chi.Router) {
 	m.Post("/incidents/{id}/plans", s.proposeFixturePlan)
 	m.Post("/incidents/{id}/approvals", s.reviewFixturePlan)
 	m.Post("/incidents/{id}/actions", s.applyFixtureRollback)
-	m.Post("/incidents/{id}/takeover", s.notYet("POST /incidents/{id}/takeover", "M1", "checkpoint 2"))
-	api.Get("/revisions", s.notYet("GET /revisions", "M1", "checkpoint 2"))
+	m.Post("/incidents/{id}/takeover", s.ownership(false))
+	m.Post("/incidents/{id}/release", s.ownership(true))
+	api.Get("/revisions", s.revisions)
+	api.Get("/incidents/{id}/plan", s.incidentPlan)
+	api.Get("/incidents/{id}/actions", s.incidentActions)
+	api.Get("/incidents/{id}/blast-radius", s.incidentBlast)
+	api.Get("/evidence/{id}", s.evidenceRecord)
 }
 
 // ---- reads ----
@@ -242,6 +247,10 @@ func (s *server) recordVerification(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if s.detectedIncident(r) {
+		s.verifyMeasured(w, r, req) // measured by the server; a client value is never trusted
+		return
+	}
 	if req.Recovered == nil {
 		s.fail(w, r, domain.ErrValidation("recovered", "is required (true or false)"))
 		return
@@ -280,6 +289,11 @@ func (s *server) closeIncident(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	if req.BudgetConsumedFailures == 0 && req.BudgetConsumedPercent == 0 && s.Workflow.Service != nil {
+		if f, pct, ok := s.Workflow.Service.Budget(r.Context(), incidentID(r)); ok {
+			req.BudgetConsumedFailures, req.BudgetConsumedPercent = f, pct // computed from the indicator
+		}
 	}
 	inc, closure, err := s.Incidents.Close(r.Context(), ports.CloseIncident{
 		IncidentID: incidentID(r), RecoveryNote: req.RecoveryNote, BudgetConsumedFailures: req.BudgetConsumedFailures,

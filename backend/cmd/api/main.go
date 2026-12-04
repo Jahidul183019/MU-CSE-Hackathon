@@ -37,6 +37,7 @@ func run(ctx context.Context) error {
 	deps.Detect = wireDetect(ctx, app) // wire_detect.go (M2)
 	deps.Agent = wireAgent(ctx, app)   // wire_agent.go  (M3)
 	deps.Readiness = append(deps.Readiness, deps.Agent.Readiness...)
+	deps.Workflow = wireWorkflow(ctx, app, deps) // wire_workflow.go (core incident chain)
 
 	srv := &http.Server{
 		Addr:              app.Cfg.HTTP.Addr,

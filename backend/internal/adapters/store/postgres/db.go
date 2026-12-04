@@ -205,3 +205,25 @@ func fromJSON(b []byte) map[string]any {
 	}
 	return m
 }
+
+// GetSetting reads one setting's JSON value (simulated cluster state, active adapters).
+func (s *Store) GetSetting(ctx context.Context, key string) ([]byte, bool, error) {
+	var raw []byte
+	err := s.pool.QueryRow(ctx, "SELECT value::text FROM settings WHERE key = $1", key).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, classify(err)
+	}
+	return raw, true, nil
+}
+
+// PutSetting upserts one setting's JSON value.
+func (s *Store) PutSetting(ctx context.Context, key string, value []byte, by string) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO settings (key, value, version, updated_by, updated_at)
+		VALUES ($1, $2::jsonb, 1, $3, now())
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, version = settings.version + 1,
+		    updated_by = EXCLUDED.updated_by, updated_at = now()`, key, string(value), by)
+	return classify(err)
+}

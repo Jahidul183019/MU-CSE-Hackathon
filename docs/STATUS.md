@@ -4,3 +4,24 @@ _Owner: M4. Update at every phase boundary and after every checkpoint._
 | Time (BST) | Phase | Done | Next | Blockers | Judge feedback |
 |---|---|---|---|---|---|
 | 4 Dec ~13:00 | Planning | Problem analysis, master plan (`prompts/FINAL_PLAN.md`), SRS, architecture, team plan, security, test plan, checkpoint playbook, plan PDF | `repo-setup` → contracts freeze (H2–H3) → R1 slice | Configure Anthropic Claude Haiku credentials and model | — |
+| 4 Dec 22:40 | Phase 2 (CP2) backend | Incident chain moved into the hexagonal core (`core/workflow`, `attribution`, `blast`, `safety`, `remediation`, `verify`, `twin`, `learn`, `evidence`); fixture anti-corruption layer; `simcluster`/`gitpr` remediation adapter; `fault` + `swap` reasoning adapters; every former 501 endpoint implemented; RLS migration; Supabase-ready compose. `go test ./...` green; `scripts/acceptance_cp2.py` 51/51 (`docs/ACCEPTANCE_CP2.md`); smoke 28/28; failover drill: api-1 stopped, reads and inject served by api-2 | Point the stack at Supabase (`SUPABASE_DB_URL`, session pooler 5432) once the project password is available; UI: evidence chips -> `GET /evidence/{id}`, plan page -> `GET /incidents/{id}/plan` | Supabase MCP OAuth not completed; no DB password in `.env` | — |
+
+## Phase 2 demo click-path (backend behaviour behind each step)
+
+| Step | Requirement | Endpoint(s) | What the judge sees |
+|---|---|---|---|
+| Inject A | R1-R3 | `POST /scenarios/A/inject` | 14.2% visible, 142x burn, tier 1 fired (1h and 5m over 14.4x), SEV-1; metric-path SLI agrees (4260/30000) |
+| Attribute A | R2 | `POST /incidents/{id}/attribution` `{decision: confirmed}` | DestinationRule/ledger-service maxConnections 200->20, commit a41f9c2 by farhana; evidence LOG-A1, MET-A4, SPN-A3 (each opens via `GET /evidence/{id}`); 5 ruled-out alternatives |
+| Plan A | R3-R4 | `POST /incidents/{id}/plans`, `GET /incidents/{id}/plan`, `POST /twin/simulate` | Ladder retry > refresh > circuit_break > **roll_back** > escalate; each rung classified; 10-guard safety checklist; restart/scale ruled out; twin: 14.2% -> 0.0% (simulated) |
+| Agent tries to act | R4 | `POST /incidents/{id}/actions` as `auto-agent` | 409 RECENT_HUMAN_CHANGE (farhana changed the target 9 minutes ago) |
+| Approve / execute / replay | R4-R5 | `approvals` (platform engineer; SRE gets 403), `actions` twice with one Idempotency-Key | EXECUTING -> VERIFYING; second call `replayed: true`, one `action_executed` in history |
+| Verify / close | R6 | `verification`, `closure` | Server-measured: cause removed and symptom resolved, separately (simulated); closure records 4260 failed requests (1.64% of the budget) |
+| B, E | R1, R3 | inject | B: SEV-2 on the canary route, no page; E: SEV-2, pod `payments-api-7d9f8c6b5-x4k2p` named, service not blamed |
+| F | R4-R5 | attribution, plans, agent `actions` | AWAITING_APPROVAL by `emergency-record`; principal tanvir.ahmed, change 21 minutes old; agent gets 409 RECENT_HUMAN_CHANGE |
+| G | R4-R5 | plans, `twin/simulate` | ESCALATED by `self-heal-owner` (CONTROLLER_CONFLICT): argocd reverts within 30s; contention evidence LOG-G1 (self-heal sync) + LOG-G2 (out-of-band apply); twin predicts flap |
+| H | R6 | plans, history, readyz | ESCALATED by `remediation-failed`, 0 automatic retries, evidence bundle; platform still readable |
+| Autonomy | R15 | `PUT /agent/autonomy`, `POST /agent/runs/{id}`, `POST /agent/kill-switch` | L2: held for exact approval -> approved -> executed; L3: executes within guardrails; kill switch blocks an approved action (403) and is recorded as `config_changed`; trajectory at `GET /agent/runs/{id}` |
+| Adapter swap | R16, R19 | `PUT /adapters/reasoning` | live -> fault: every faulty output rejected, reading decided by rules; agent cannot swap (403) |
+| Q / R | R16 | `POST /ai/guardrail-checks` | Q: injection flagged, pool_overflow still found; R: each faulty output rejected by a named guard, budget stops the loop |
+| Learn | R14 | `GET /incidents/{id}/review`, `GET /calibration` | Review from the event stream; calibration precision 1.0, abstention 1.0, evidence validity 1.0 over 8 scenarios |
+| Failover | R17 | `docker compose stop api-1` | Every response stamped `X-Instance: api-2`; writes still succeed |

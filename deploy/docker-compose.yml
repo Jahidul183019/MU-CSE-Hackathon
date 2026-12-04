@@ -23,7 +23,12 @@ x-backend: &backend
   stop_grace_period: 15s   # graceful shutdown drains in-flight requests (10s)
 
 x-backend-env: &backend-env
-  DATABASE_URL: postgres://chabagan:${POSTGRES_PASSWORD:-chabagan-dev}@postgres:5432/chabagan?sslmode=disable
+  # SUPABASE_DB_URL (session pooler, port 5432, sslmode=require) switches every instance to
+  # Supabase; unset, the local Postgres below is used (offline fallback for venue Wi-Fi).
+  DATABASE_URL: ${SUPABASE_DB_URL:-postgres://chabagan:${POSTGRES_PASSWORD:-chabagan-dev}@postgres:5432/chabagan?sslmode=disable}
+  DB_MAX_CONNS_API: ${DB_MAX_CONNS_API:-10}       # Supabase free plan: 4 per API instance
+  DB_MAX_CONNS_WORKER: ${DB_MAX_CONNS_WORKER:-8}  # Supabase free plan: 3
+  REMEDIATION_ADAPTER: ${REMEDIATION_ADAPTER:-simcluster}  # simcluster | gitpr
   AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:-}          # empty = insecure dev secret, logged as a warning
   CONFIG_FILE: /app/config/platform.yaml             # falls back to platform.example.yaml
   FIXTURES_DIR: /app/fixtures/corrected               # R1 scenarios (Section 17 corrected readings)

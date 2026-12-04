@@ -50,6 +50,14 @@ func (s *server) setFixtureAutonomy(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, &domain.Error{Code: domain.CodeStoreUnavailable, Message: "Remediation control is unavailable"})
 		return
 	}
+	if s.Workflow.Service != nil && s.Workflow.Service.Control != nil {
+		if err := s.Workflow.Service.SetAutonomy(r.Context(), actor, level); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"level": body.Level})
+		return
+	}
 	if err := s.Agent.FixtureControl.SetFixtureAutonomy(r.Context(), level, actor.ID); err != nil {
 		s.fail(w, r, err)
 		return

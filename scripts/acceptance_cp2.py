@@ -108,8 +108,9 @@ def run(api):
             check(sc, "R1-R3", "14.2% visible, 142x burn, pages, SEV-1",
                   abs(ind.get("visibleErrorRate", 0) - 0.142) < 0.002 and dec.get("pages") and inc.get("severity") == "SEV-1", obs)
         elif sc == "B":
-            check(sc, "R1", "canary excluded: raw 14.2% but visible 0.07%, no page",
-                  ind.get("rawErrorRate", 0) > 0.1 and ind.get("visibleErrorRate", 1) < 0.001 and not dec.get("pages"), obs)
+            check(sc, "R1-R3", "canary excluded: raw 14.2% but visible 0.07%, no page, SEV-2 on the canary",
+                  ind.get("rawErrorRate", 0) > 0.1 and ind.get("visibleErrorRate", 1) < 0.001 and not dec.get("pages")
+                  and inc.get("severity") == "SEV-2" and (body.get("blast_radius") or {}).get("scope") == "canary", obs)
         elif sc == "C":
             check(sc, "R1", "mesh rate-limit rejections are not app failures",
                   ind.get("requests", {}).get("rawErrors", 0) > ind.get("requests", {}).get("visibleErrors", 0), obs)
@@ -117,10 +118,14 @@ def run(api):
             check(sc, "R1", "retries counted once: user-visible rate below attempt rate",
                   ind.get("rawErrorRate", 0) > ind.get("visibleErrorRate", 1), obs)
         elif sc == "E":
-            check(sc, "R3", "one pod: SEV-2, no page, service not blamed",
-                  inc.get("severity") == "SEV-2" and not dec.get("pages"), obs)
+            pod = (body.get("blast_radius") or {}).get("isolated_pod")
+            check(sc, "R3", "one pod: SEV-2, no page, pod named, service not blamed",
+                  inc.get("severity") == "SEV-2" and not dec.get("pages") and pod, f"{obs} pod={pod}")
         else:
             check(sc, "R1-R3", "detected and opened as an incident", bool(inc.get("id")), obs)
+        mp = body.get("metric_path") or {}
+        check(sc, "R1", "metric-path SLI agrees with the request path", mp.get("agrees") is True,
+              f"metric {int(mp.get('visibleErrors') or 0)}/{int(mp.get('visibleTotal') or 0)} vs requests {(ind.get('requests') or {}).get('visibleErrors')}/{(ind.get('requests') or {}).get('visible')}")
 
     # ---- R2-R6: scenario A full chain ----
     a = (results.get("A") or {}).get("incident") or {}
@@ -129,11 +134,38 @@ def run(api):
         st, b = step(api, i, "attribution", "sre-demo", {"decision": "confirmed", "expected_version": v}, "a-attr")
         check("A", "R2", "attribution confirmed by a human", st == 200 and b["incident"]["status"] == "ATTRIBUTED",
               f"HTTP {st} {b.get('incident', {}).get('status', b.get('error'))}")
+        cause = (b.get("decision") or {}).get("cause") or {}
+        ch = (cause.get("changes") or [{}])[0]
+        check("A", "R2", "cause names object, field, old->new value, commit; ruled-out alternatives listed",
+              cause.get("object") and ch.get("field") and ch.get("previous_value") and ch.get("current_value") and ch.get("commit_sha")
+              and cause.get("ruled_out"),
+              f"{cause.get('object')} {str(ch.get('field')).rsplit('.', 1)[-1]} {ch.get('previous_value')}->{ch.get('current_value')} "
+              f"commit {ch.get('commit_sha')} by {ch.get('author')}; ruled out {len(cause.get('ruled_out') or [])}")
+        ev = cause.get("evidence") or []
+        opened = [e for e in ev if api.call("GET", f"/evidence/{e}", "sre-demo")[0] == 200]
+        check("A", "R2", "every evidence chip opens the raw log / metric / span", ev and len(opened) == len(ev),
+              f"{len(opened)}/{len(ev)} open: {', '.join(ev)}")
+        st_b, blast = api.call("GET", f"/incidents/{i}/blast-radius", "sre-demo")
+        sev = (blast.get("blast_radius") or {}).get("severity") or {}
+        check("A", "R3", "SEV-1 with the threshold that fired; affected services and journeys",
+              st_b == 200 and sev.get("severity") == "SEV-1" and "tier" in str(sev.get("reason")),
+              f"HTTP {st_b} {sev.get('severity')}: {str(sev.get('reason'))[:90]}")
         v = b.get("incident", {}).get("version", v)
         st, b = step(api, i, "plans", "sre-demo", {"expected_version": v}, "a-plan")
         plan = ((b.get("decision") or {}).get("fixture_plan") or {})
         check("A", "R4", "rollback plan proposed, waits for approval", st == 200 and b["incident"]["status"] == "AWAITING_APPROVAL",
               f"HTTP {st} {b.get('incident', {}).get('status')} plan={plan.get('id')}")
+        acts = plan.get("actions") or []
+        check("A", "R4", "ladder plan: every rung classified, safety checklist per action, restart ruled out",
+              len(acts) >= 3 and all(x.get("idempotency_class") and (x.get("safety") or {}).get("results") for x in acts) and plan.get("ruled_out"),
+              " > ".join(f"{x.get('ladder_level')}{'*' if x.get('recommended') else ''}" for x in acts))
+        st_t, twin = api.call("POST", "/twin/simulate", "sre-demo", {"incident_id": i}, f"cp2-{RUN}-a-twin")
+        check("A", "R4", "pre-flight twin predicts the effect (simulated)", st_t == 200 and twin.get("predictions"),
+              f"HTTP {st_t} " + "; ".join(f"{p.get('ladder_level')}: {pct(p.get('predicted_error_rate'))}" for p in (twin.get("predictions") or [])[:4]))
+        v = b.get("incident", {}).get("version", v)
+        st, b = step(api, i, "actions", "auto-agent", {"action_id": plan.get("id"), "expected_version": v}, "a-agent-exec")
+        check("A", "R4", "agent cannot execute a held action (distinct 409 code)", st == 409 and b.get("error") in ("RECENT_HUMAN_CHANGE", "APPROVAL_MISSING"),
+              f"HTTP {st} {b.get('error')}: {str(b.get('message'))[:70]}")
         v = b.get("incident", {}).get("version", v)
         st, b = step(api, i, "approvals", "sre-demo", {"action_id": plan.get("id"), "decision": "approved", "expected_version": v}, "a-self-approve")
         check("A", "R4", "SRE cannot approve (separation of duties)", st == 403, f"HTTP {st} {b.get('error')}")
@@ -154,11 +186,21 @@ def run(api):
         check("A", "R6", "cannot close before recovery is verified", st == 409, f"HTTP {st} {b.get('error')}")
         st, b = step(api, i, "verification", "sre-demo", {"recovered": True, "cause_removed": True, "symptom_resolved": True,
                                                            "sli_after": 0.9995, "reason": "SLI back above objective", "expected_version": v}, "a-verify")
-        check("A", "R6", "recovery verified against the SLI", st == 201, f"HTTP {st} {b.get('incident', {}).get('status', b.get('error'))}")
+        ver = b.get("verification") or {}
+        check("A", "R6", "recovery measured by the server: cause removed and symptom resolved, separately",
+              st == 201 and ver.get("cause_removed") and ver.get("symptom_resolved") and b.get("measured_by") == "server",
+              f"HTTP {st} {b.get('incident', {}).get('status', b.get('error'))} {pct(ver.get('pre_error_rate'))} -> {pct(ver.get('post_error_rate'))} ({ver.get('label')})")
         v = b.get("incident", {}).get("version", v)
         st, b = step(api, i, "closure", "sre-demo", {"recovery_note": "Rollback restored the pool limits; SLI recovered.",
                                                       "expected_version": v}, "a-close")
-        check("A", "R6", "human closes; incident RESOLVED", st == 201 and b["incident"]["status"] == "RESOLVED", f"HTTP {st} {b.get('incident', {}).get('status', b.get('error'))}")
+        clo = b.get("closure") or {}
+        check("A", "R6", "human closes; RESOLVED with the error budget consumed (computed)",
+              st == 201 and b["incident"]["status"] == "RESOLVED" and clo.get("budget_consumed_failures", 0) > 0,
+              f"HTTP {st} {b.get('incident', {}).get('status', b.get('error'))} budget {clo.get('budget_consumed_failures')} failures "
+              f"({clo.get('budget_consumed_percent', 0):.2f}%)")
+        st_r, rv = api.call("GET", f"/incidents/{i}/review", "sre-demo")
+        check("A", "R14", "post-incident review drafted from the event stream", st_r == 200 and "Timeline" in (rv.get("markdown") or ""),
+              f"HTTP {st_r} {len(rv.get('timeline') or [])} events, {len(rv.get('decisions') or [])} decisions")
         st, hist = api.call("GET", f"/incidents/{i}/history", "sre-demo")
         types = [e.get("event_type") for e in hist.get("items", [])]
         check("A", "R5", "history: one action_executed, one action_replayed",
@@ -166,7 +208,23 @@ def run(api):
               f"executed={types.count('action_executed')} replayed={types.count('action_replayed')} events={len(types)}")
 
     # ---- R4/R5 refusals: F (emergency human change) and G (self-healing controller) ----
-    for sc, guard_key, want in (("F", "guard", "emergency-record"), ("G", "controller", "argocd")):
+    f = (results.get("F") or {}).get("incident") or {}
+    if f.get("id"):
+        i, v = f["id"], f["version"]
+        st, b = step(api, i, "attribution", "sre-demo", {"decision": "confirmed", "expected_version": v}, "f-attr")
+        v = b.get("incident", {}).get("version", v)
+        st, b = step(api, i, "plans", "sre-demo", {"expected_version": v}, "f-plan")
+        dec = b.get("decision") or {}
+        check("F", "R4", "human EMERGENCY- change: proposed, not executed; principal and age shown",
+              st == 200 and b.get("incident", {}).get("status") == "AWAITING_APPROVAL" and dec.get("principal") and dec.get("age_minutes") is not None,
+              f"HTTP {st} {b.get('incident', {}).get('status')} guard={dec.get('guard')} principal={dec.get('principal')} age={dec.get('age_minutes')} min")
+        v = b.get("incident", {}).get("version", v)
+        st, b = step(api, i, "actions", "auto-agent", {"action_id": (dec.get("fixture_plan") or {}).get("id"), "expected_version": v}, "f-agent-exec")
+        check("F", "R5", "agent execution refused: 409 RECENT_HUMAN_CHANGE", st == 409 and b.get("error") == "RECENT_HUMAN_CHANGE",
+              f"HTTP {st} {b.get('error')}: {str(b.get('message'))[:70]}")
+
+    g_rows = []
+    for sc, guard_key, want in (("G", "controller", "argocd"),):
         inc = (results.get(sc) or {}).get("incident") or {}
         if not inc.get("id"):
             continue
@@ -178,6 +236,10 @@ def run(api):
         check(sc, "R4-R5", f"refused and escalated ({want})",
               st == 200 and b.get("incident", {}).get("status") == "ESCALATED" and dec.get(guard_key) == want,
               f"HTTP {st} {b.get('incident', {}).get('status')} {guard_key}={dec.get(guard_key)} reason={str(dec.get('reason', ''))[:90]}")
+        g_rows = dec.get("contention_evidence") or []
+        check(sc, "R4", "contention evidence attached: controller sync log + the out-of-band apply it reverts",
+              len(g_rows) >= 2 and dec.get("revert_within_seconds"),
+              f"{', '.join(r.get('id', '') for r in g_rows)}; reverts within {dec.get('revert_within_seconds')}s; code {dec.get('code')}")
 
     # ---- R6: H remediation failed -> no retry, escalate with the evidence bundle ----
     h = (results.get("H") or {}).get("incident") or {}
@@ -208,6 +270,61 @@ def run(api):
     check("R", "R16", "each faulty output rejected by a named guardrail; budget stops the loop",
           st == 200 and len(r.get("results", [])) >= 5 and any(g and g.startswith("budget") for g in guards),
           f"HTTP {st} {len(r.get('results', []))} rejections: {', '.join(g for g in guards if g)}")
+
+    # ---- Phase 2 platform endpoints ----
+    st, revs = api.call("GET", "/revisions?object=DestinationRule/ledger-service", "sre-demo")
+    r0 = (revs.get("revisions") or [{}])[0]
+    check("-", "R2", "configuration revisions with author and message", st == 200 and revs.get("count", 0) > 0 and r0.get("author"),
+          f"HTTP {st} {revs.get('count')} revisions, first by {r0.get('author')}")
+    st, cal = api.call("GET", "/calibration", "sre-demo")
+    check("-", "R14", "calibration measured (precision, abstention, evidence validity)", st == 200 and cal.get("label") == "measured",
+          f"HTTP {st} precision {cal.get('attribution_precision')} abstention {cal.get('correct_abstention_rate')} "
+          f"evidence {cal.get('evidence_path_validity')} over {cal.get('scenarios')} scenarios (config v{cal.get('config_version')})")
+    st, ad = api.call("GET", "/adapters", "sre-demo")
+    before = (ad.get("reasoning") or {}).get("active")
+    st1, _ = api.call("PUT", "/adapters/reasoning", "platform-demo", {"adapter": "fault"}, f"cp2-{RUN}-swap-fault")
+    a_logs = [{"id": "LOG-SWAP-1", "service": "payments-api", "message": "upstream connect error or disconnect/reset before headers. reset reason: overflow",
+               "response_flags": "UO", "upstream_cluster": "outbound|8080||ledger-service.payments.svc.cluster.local", "reporter": "source"}]
+    st2, rd = api.call("POST", "/ai/log-reading", "sre-demo", {"logs": a_logs}, f"cp2-{RUN}-swap-read")
+    st3, _ = api.call("PUT", "/adapters/reasoning", "platform-demo", {"adapter": before or "rules"}, f"cp2-{RUN}-swap-back")
+    st4, _ = api.call("PUT", "/adapters/reasoning", "auto-agent", {"adapter": "fault"}, f"cp2-{RUN}-swap-agent")
+    check("-", "R19", "adapter swapped by configuration; faulty model never decides; agent cannot swap",
+          st1 == 200 and st2 == 200 and rd.get("adapter") in ("rules", "recorded") and st3 == 200 and st4 == 403,
+          f"{before} -> fault (reading decided by {rd.get('adapter')}) -> {before}; agent swap HTTP {st4}")
+    if h.get("id"):
+        st_o, own = api.call("POST", f"/incidents/{h['id']}/takeover", "sre-demo", {"note": "taking over from the agent"}, f"cp2-{RUN}-takeover")
+        st_rl, _ = api.call("POST", f"/incidents/{h['id']}/release", "sre-demo", {"note": "handing back"}, f"cp2-{RUN}-release")
+        check("H", "R15", "operator takeover and release recorded", st_o == 200 and st_rl == 200,
+              f"takeover HTTP {st_o} by {((own.get('incident') or {}).get('labels') or {}).get('taken_over_by')}, release HTTP {st_rl}")
+
+    # ---- R15: L2 hold -> exact approval -> L3 executes; trajectory replay ----
+    c = (results.get("C") or {}).get("incident") or {}
+    if c.get("id"):
+        cid = c["id"]
+        routes = sorted(((results.get("C") or {}).get("routes") or {}).keys())
+
+        def version():
+            return (api.call("GET", f"/incidents/{cid}", "sre-demo")[1].get("incident") or {}).get("version")
+
+        def run_agent(user, command, route, tag):
+            st, b = api.call("POST", f"/agent/runs/{cid}", user, {"command": command, "route": route, "expected_version": version()},
+                             f"cp2-{RUN}-{tag}")
+            return st, ((b.get("step") or {}).get("data") or {})
+
+        api.call("PUT", "/agent/autonomy", "platform-demo", {"level": "L2"}, f"cp2-{RUN}-l2")
+        st1, held = run_agent("sre-demo", "run", "", "run-l2")
+        st2, approved = run_agent("platform-demo", "approve", "", "approve-l2")
+        api.call("PUT", "/agent/autonomy", "platform-demo", {"level": "L3"}, f"cp2-{RUN}-l3")
+        st3, auto = run_agent("sre-demo", "run", routes[0] if routes else "", "run-l3")
+        api.call("PUT", "/agent/autonomy", "platform-demo", {"level": "L2"}, f"cp2-{RUN}-back-l2")
+        check("C", "R15", "L2: agent action held for exact approval; approved -> executed; L3: executes within guardrails",
+              held.get("outcome") == "held" and approved.get("outcome") == "executed" and auto.get("outcome") == "executed",
+              f"L2 run {held.get('outcome')} ({held.get('guard')}), approve {approved.get('outcome')}, L3 run {auto.get('outcome')} ({auto.get('guard')})")
+        st, traj = api.call("GET", f"/agent/runs/{cid}", "sre-demo")
+        steps = traj.get("steps") or []
+        check("C", "R15", "agent trajectory replay (role, tool, guardrail per step)",
+              st == 200 and sum(1 for e in steps if e.get("event_type") == "fixture_agent_run") >= 3,
+              f"HTTP {st} {len(steps)} recorded steps: " + " > ".join(str((e.get('data') or {}).get('outcome') or e.get('event_type')) for e in steps[-5:]))
 
     # ---- R15: autonomy and trajectory, R17 instance identity ----
     st, auto = api.call("GET", "/agent/autonomy", "sre-demo")

@@ -47,6 +47,8 @@ type Deps struct {
 
 	Detect DetectDeps // M2: declared in routes_detect.go, wired in cmd/api/wire_detect.go
 	Agent  AgentDeps  // M3: declared in routes_agent.go, wired in cmd/api/wire_agent.go
+	// Workflow is the core incident chain (core/workflow), wired in cmd/api.
+	Workflow WorkflowDeps
 }
 
 type server struct {

@@ -51,6 +51,7 @@ type ActionCommand struct {
 	Kind           ActionKind `json:"kind"`
 	Target         string     `json:"target"` // e.g. DestinationRule/ledger-service
 	Field          string     `json:"field,omitempty"`
+	FromValue      string     `json:"from_value,omitempty"`
 	ToValue        string     `json:"to_value,omitempty"`
 	DryRun         bool       `json:"dry_run"`
 	IdempotencyKey string     `json:"idempotency_key"`

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -11,9 +12,16 @@ import (
 	"time"
 
 	"chabagan/internal/adapters/clock"
+	"chabagan/internal/adapters/reasoning/rules"
+	"chabagan/internal/adapters/remediation/simcluster"
 	"chabagan/internal/adapters/store/memory"
+	"chabagan/internal/adapters/telemetry/fixture"
+	"chabagan/internal/core/agent"
 	"chabagan/internal/core/domain"
+	"chabagan/internal/core/evidence"
 	"chabagan/internal/core/incident"
+	"chabagan/internal/core/ports"
+	"chabagan/internal/core/workflow"
 	"chabagan/internal/platform/config"
 	"chabagan/internal/platform/idempotency"
 	"chabagan/internal/platform/obs"
@@ -45,6 +53,20 @@ func newHarness(t *testing.T, opts ...func(*Deps)) *harness {
 	}
 	if deps.Agent.FixtureControl == nil {
 		deps.Agent.FixtureControl = st
+	}
+	if deps.Detect.Scenarios != nil && deps.Workflow.Service == nil {
+		var source evidence.Source = noEvidence{}
+		var seed int64
+		if set, ok := deps.Detect.Scenarios.(*fixture.Set); ok {
+			source, seed = set, set.Seed
+		}
+		wf := &workflow.Workflow{Incidents: svc, Evidence: source, Scenarios: deps.Detect.Scenarios, SLO: deps.Detect.SLO, Control: st,
+			Remediation: simcluster.New(simcluster.NewMemoryKV(), "simcluster"), Seed: seed,
+			Calibrator: &agent.Analyzer{Fallbacks: []ports.Reasoning{rules.New()}}}
+		if deps.Agent.Logs != nil {
+			wf.Logs = deps.Agent.Logs
+		}
+		deps.Workflow = WorkflowDeps{Service: wf, Remediation: "simcluster"}
 	}
 	h := NewRouter(deps)
 	hs := &harness{t: t, srv: httptest.NewServer(h), tokens: map[string]string{}}
@@ -262,10 +284,18 @@ func TestETagGivesNotModified(t *testing.T) {
 	}
 }
 
-func TestContractStubsAnswer501(t *testing.T) {
+// noEvidence is an evidence source with no records (synthetic scenarios).
+type noEvidence struct{}
+
+func (noEvidence) Bundle(context.Context, string) (evidence.Bundle, bool) {
+	return evidence.Bundle{}, false
+}
+func (noEvidence) AllChanges(context.Context) []domain.ChangeEvent { return nil }
+
+func TestWorkflowEndpointsNeedTelemetry(t *testing.T) {
 	h := newHarness(t)
-	r := h.do("POST", "/api/twin/simulate", "sre-demo", "stub-1", "{}")
-	if r.status != http.StatusNotImplemented || r.body["error"] != "NOT_IMPLEMENTED" {
+	r := h.do("POST", "/api/twin/simulate", "sre-demo", "twin-1", `{"incident_id":"INC-1"}`)
+	if r.status != http.StatusServiceUnavailable || r.body["error"] != "STORE_UNAVAILABLE" {
 		t.Fatalf("got %d %v", r.status, r.body)
 	}
 }

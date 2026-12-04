@@ -19,6 +19,8 @@ type IncidentCommand interface {
 	Reopen(ctx context.Context, cmd ReopenIncident) (domain.Incident, error)
 	RecordReplay(ctx context.Context, cmd RecordReplay) error
 	RunFixtureAgent(ctx context.Context, cmd FixtureAgentRun) (domain.HistoryEvent, error)
+	SetOwnership(ctx context.Context, cmd SetOwnership) (domain.Incident, error)
+	RecordDecision(ctx context.Context, cmd RecordDecision) (domain.HistoryEvent, error)
 
 	Get(ctx context.Context, id domain.IncidentID) (IncidentView, error)
 	List(ctx context.Context, f IncidentFilter) (IncidentPage, error)
@@ -122,4 +124,26 @@ type IncidentView struct {
 	Verifications []domain.Verification `json:"verifications"`
 	Closures      []domain.Closure      `json:"closures"`
 	AllowedNext   []domain.Status       `json:"allowed_next"`
+}
+
+// SetOwnership takes over (or releases) an incident's automation (R15).
+type SetOwnership struct {
+	IncidentID      domain.IncidentID
+	Release         bool
+	Note            string
+	ExpectedVersion *int
+	Actor           domain.Actor
+}
+
+// RecordDecision appends a history event that does not move the lifecycle.
+type RecordDecision struct {
+	IncidentID domain.IncidentID
+	Event      domain.EventType
+	Entity     domain.EntityType
+	EntityID   string
+	Note       string
+	Before     map[string]any
+	After      map[string]any
+	Data       map[string]any
+	Actor      domain.Actor
 }
