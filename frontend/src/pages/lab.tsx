@@ -9,14 +9,12 @@ import { useSession } from '@/app/session'
 import { describeError } from '@/api/errors'
 import type { ScenarioInfo } from '@/api/types'
 
-const DECISION = ['', 'Is it burning?', 'What is broken?', 'Human or auto?']
-
 function GuardrailLab() {
   const { api, actor } = useSession()
   const check = useOpsMutation((scenario: 'Q' | 'R') => api.backend!.guardrailCheck(scenario, actor))
   const result = check.data
   return (
-    <Panel className="mt-6" title="Guardrail checks" description="Run the organizer’s fault fixtures through the backend checks. These exercises cannot execute remediation.">
+    <Panel className="mt-6" title="Guardrail checks" description="Run the injection (Q) and faulty-model (R) fixtures against the guardrails. Nothing is executed.">
       <div className="space-y-3 text-sm">
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" disabled={check.isPending} onClick={() => check.mutate('Q')}>Run Q · Prompt injection</Button>
@@ -49,14 +47,6 @@ function ScenarioRow({ s, onInject, busy }: { s: ScenarioInfo; onInject: () => v
         <div className="min-w-0">
           <h3 className="text-sm font-medium">{s.title}</h3>
           <p className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">{s.summary}</p>
-          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-            {s.requirements.map((r) => (
-              <span key={r} className="rounded-[4px] border px-1 font-mono text-[10px] leading-4">
-                {r}
-              </span>
-            ))}
-            {s.decisions.length ? <span className="ml-1">{s.decisions.map((d) => DECISION[d]).join(' · ')}</span> : null}
-          </div>
         </div>
         <div className="flex items-center gap-3 sm:justify-end">
           {s.available ? (
@@ -65,7 +55,7 @@ function ScenarioRow({ s, onInject, busy }: { s: ScenarioInfo; onInject: () => v
             </Button>
           ) : (
             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Lock className="size-3.5" aria-hidden /> Live backend
+              <Lock className="size-3.5" aria-hidden /> Requires backend
             </span>
           )}
         </div>
@@ -96,7 +86,7 @@ export function LabPage() {
     <>
       <PageHeader
         title="Scenario Lab"
-        description={live ? "Replay a fixture through the Go detector and inspect its page decision." : "Replay a fixture through the incident workflow."}
+        description="Inject a fixture scenario and review the detector’s decision."
         actions={live ? undefined : (
           <Button variant="outline" onClick={() => reset.mutate(undefined)} disabled={reset.isPending}>
             <RotateCcw /> Reset demo state
@@ -116,7 +106,7 @@ export function LabPage() {
       {q.isLoading ? <LoadingRows rows={6} /> : null}
 
       {part1.length ? (
-        <Panel title="Baseline scenarios" tag={live ? "R1" : "R1-R6"} description="Five-minute windows at 100 requests per second, corrected readings" bodyClassName="p-0">
+        <Panel title="Baseline scenarios" description="Scenarios A–H · five-minute window · 100 requests per second" bodyClassName="p-0">
           <ul className="divide-y">
             {part1.map((s) => (
               <ScenarioRow
@@ -140,7 +130,7 @@ export function LabPage() {
       ) : null}
 
       {part2.length ? (
-        <Panel className="mt-6" title="Advanced scenarios" tag="R7-R17" description="72-hour counters, OTLP traces and logs, four change sources and the agentic fault set" bodyClassName="p-0">
+        <Panel className="mt-6" title="Advanced scenarios" description="Scenarios I–R · 72-hour counters, OTLP telemetry and agent faults" bodyClassName="p-0">
           <ul className="divide-y">
             {part2.map((s) => (
               <ScenarioRow key={s.id} s={s} busy onInject={() => undefined} />

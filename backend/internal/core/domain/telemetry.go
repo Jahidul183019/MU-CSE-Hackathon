@@ -106,9 +106,13 @@ type ChangeEvent struct {
 	IsEmergency   bool         `json:"is_emergency"`
 	ChangeRecord  string       `json:"change_record,omitempty"`
 	Message       string       `json:"message,omitempty"`
-	CommittedAt   *time.Time   `json:"committed_at,omitempty"`
-	MergedAt      *time.Time   `json:"merged_at,omitempty"`
-	SyncedAt      *time.Time   `json:"synced_at,omitempty"`
+	// Verb is the Kubernetes audit verb (get, patch, update…); read verbs change nothing.
+	Verb string `json:"verb,omitempty"`
+	// ActorKind separates who made the change (R10): human, bot, service_account or unknown.
+	ActorKind   string     `json:"actor_kind,omitempty"`
+	CommittedAt *time.Time `json:"committed_at,omitempty"`
+	MergedAt    *time.Time `json:"merged_at,omitempty"`
+	SyncedAt    *time.Time `json:"synced_at,omitempty"`
 }
 
 // LiveAt is when the change took effect: the latest of commit, merge and sync.

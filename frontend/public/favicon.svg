@@ -1,5 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="7" fill="#133D32"/>
-  <path fill="#F0F5E9" d="M8 24v-3C8 13.4 14.2 8 24 8v3c0 7.6-6.2 13-13 13H8Z"/>
-  <path fill="#133D32" d="M 7.35 23.35 L 12.6 18.1 H 15.85 L 20.1 13.4 L 21.45 14.6 L 16.65 19.9 H 13.4 L 8.65 24.65 Z"/>
+  <title>Cha-Bagan Ops AI</title>
+  <rect width="32" height="32" rx="8" fill="#0B3D2A"/>
+  <g stroke="#0B3D2A" stroke-width="1.4" stroke-linejoin="round" paint-order="stroke">
+    <path fill="#BFE0C7" transform="rotate(-40 16 25.5)" d="M16 25.5C11 21.44 11 14.77 16 11C21 14.77 21 21.44 16 25.5Z"/>
+    <path fill="#BFE0C7" transform="rotate(40 16 25.5)" d="M16 25.5C11 21.44 11 14.77 16 11C21 14.77 21 21.44 16 25.5Z"/>
+    <path fill="#F4FAF5" d="M16 25.5C12.7 19.76 12.7 10.33 16 5C19.3 10.33 19.3 19.76 16 25.5Z"/>
+  </g>
 </svg>

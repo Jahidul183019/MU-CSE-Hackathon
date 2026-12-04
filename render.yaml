@@ -57,6 +57,8 @@ services:
         value: "2"
       - key: APP_VERSION
         value: render-free
+      - key: INSTANCE_ID
+        value: render-sg            # short name for the UI badge and X-Instance (default is the long pod hostname)
       - key: CONFIG_FILE
         value: /app/config/platform.example.yaml
       - key: FIXTURES_DIR

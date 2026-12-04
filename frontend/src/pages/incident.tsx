@@ -33,8 +33,7 @@ function Courtroom({ inc }: { inc: Incident }) {
       <div className="space-y-6">
         <Panel
           title="Verdict"
-          tag="R2"
-          description="A cause must name the object, the field, both values and the change that introduced them"
+          description="Object, field, old and new value, and the change that introduced them."
           actions={<SourceBadge source={a.source === 'rules' ? 'agent' : a.source} />}
         >
           <div className={cn('rounded-md border px-4 py-3', proven ? 'border-brand/30 bg-brand-soft' : 'border-warning/30 bg-warning-soft')}>
@@ -128,7 +127,7 @@ function Courtroom({ inc }: { inc: Incident }) {
           ) : null}
         </Panel>
 
-        <Panel title="Operator review" description="Confirm, correct or reject. A correction is stored and reused for later decisions.">
+        <Panel title="Operator review" description="Confirm, correct or reject. Corrections are reused in later decisions.">
           <label htmlFor="attr-note" className="mb-1.5 block text-xs text-muted-foreground">
             Note or correction ({DEMO_USERS[role].name}, {DEMO_USERS[role].title})
           </label>
@@ -148,10 +147,10 @@ function Courtroom({ inc }: { inc: Incident }) {
       </div>
 
       <div className="space-y-6">
-        <Panel title="Prosecution" description="Evidence that supports the claim. Open any item to see the raw record.">
+        <Panel title="Prosecution" description="Evidence for this cause. Select an item to view the raw record.">
           <EvidenceList refs={a.prosecution} bundle={inc.evidence} />
         </Panel>
-        <Panel title="Defence" description="Evidence against other readings, such as the callee being down">
+        <Panel title="Defence" description="Evidence against other explanations.">
           <EvidenceList refs={a.defence} bundle={inc.evidence} empty="No contrary evidence recorded" />
         </Panel>
         <Panel title="Ruled out">
@@ -317,7 +316,7 @@ function Decide({ inc }: { inc: Incident }) {
   return (
     <div className="space-y-6">
       <div className="grid gap-6 xl:grid-cols-[1fr_1.4fr]">
-        <Panel title="Severity" tag="R3" description="Set from measured impact and burn, never from how many errors were logged">
+        <Panel title="Severity" description="Based on measured impact and burn rate.">
           <div className="flex items-center gap-3">
             <SeverityBadge severity={inc.severity} className="h-7 text-sm" />
           </div>
@@ -338,7 +337,7 @@ function Decide({ inc }: { inc: Incident }) {
             ))}
           </ul>
         </Panel>
-        <Panel title="Blast radius" tag="R3" description="Who actually sees a failure. Retried attempts are charged once.">
+        <Panel title="Blast radius" description="User-visible impact. Retried attempts count once.">
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <Stat label="User-visible requests" value={int(br.userVisibleRequests)} />
             <Stat label="User-visible failures" value={int(br.userVisibleErrors)} />
@@ -376,8 +375,7 @@ function Decide({ inc }: { inc: Incident }) {
 
       <Panel
         title="Recovery ladder plan"
-        tag="R4"
-        description="Ordered from least to most invasive. Only idempotent, reversible actions that do not target a recent human or emergency change may run without approval."
+        description="Least to most invasive. Actions on a recent human or emergency change need approval."
       >
         {inc.plan ? (
           <div className="space-y-4">
@@ -405,7 +403,7 @@ function VerifyClose({ inc }: { inc: Incident }) {
   const v = inc.verification
   return (
     <div className="grid gap-6 xl:grid-cols-2">
-      <Panel title="Verification" tag="R5 R6" description="Cause removed and symptom resolved are recorded separately. A successful action is not a recovery.">
+      <Panel title="Verification" description="Cause removed and symptom resolved are checked separately.">
         {v ? (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
@@ -441,7 +439,7 @@ function VerifyClose({ inc }: { inc: Incident }) {
         </div>
       </Panel>
 
-      <Panel title="Closure" description="Closing is a human act. It is refused without a recorded verification, and the refusal is recorded.">
+      <Panel title="Closure" description="Requires a recorded verification.">
         {inc.closure ? (
           <KeyValue
             items={[
@@ -482,8 +480,7 @@ function Trajectory({ inc }: { inc: Incident }) {
   return (
     <Panel
       title="Agent trajectory"
-      tag="R15 R16"
-      description="Every step the bounded agent took: tool, arguments, result, the guardrail decision, duration and tokens. The agent never writes incident state directly."
+      description="Each step: tool, arguments, result, guardrail decision, duration and tokens."
       actions={
         <>
           <Pill tone="brand" icon={Bot}>
@@ -541,7 +538,7 @@ function Trajectory({ inc }: { inc: Incident }) {
 
 function History({ inc }: { inc: Incident }) {
   return (
-    <Panel title="Decision history" description="Append-only. Processing state (what the pipeline did) and decision state (what a human decided) are labelled separately." bodyClassName="p-0">
+    <Panel title="Decision history" description="Append-only. System steps and human decisions are labelled separately." bodyClassName="p-0">
       <ol>
         {[...inc.history].reverse().map((e) => (
           <li key={e.id} className="grid grid-cols-[5.5rem_1fr] gap-3 border-b px-4 py-2.5 last:border-0 sm:grid-cols-[5.5rem_11rem_9.5rem_1fr]">
@@ -600,7 +597,7 @@ function PreviewIncidentPage({ id }: { id?: string }) {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-sm text-muted-foreground tabular">{inc.id}</span>
-              <h1 className="font-display text-[clamp(1.75rem,4vw,2.75rem)] leading-tight tracking-[-0.035em]">{inc.title}</h1>
+              <h1 className="text-2xl font-semibold tracking-tight">{inc.title}</h1>
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="incident-badges">
               <SeverityBadge severity={inc.severity} />
@@ -641,18 +638,18 @@ function PreviewIncidentPage({ id }: { id?: string }) {
         </TabsList>
 
         <TabsContent value="observe" className="mt-4 space-y-6">
-          <Panel title="Service level indicator" tag="R1" description={`Measured at ${ind.measuredAt} on the edge request path, recomputed from stored data with configuration v${ind.configVersion}`}>
+          <Panel title="Service level indicator" description={`Measured at ${ind.measuredAt} on the edge request path, recomputed from stored data with configuration v${ind.configVersion}`}>
             <IndicatorHeadline ind={ind} />
           </Panel>
           <div className="grid gap-6 xl:grid-cols-[1.2fr_1fr]">
             <Panel title="Dashboard versus user-visible" description="The same requests, read two ways">
               <ErrorRateChart ind={ind} />
             </Panel>
-            <Panel title="Burn-rate ladder" description="Four fixed tiers; both windows must burn together">
+            <Panel title="Burn-rate ladder" description="A tier fires only when both windows exceed its threshold.">
               <BurnLadder ind={ind} />
             </Panel>
           </div>
-          <Panel title="Exclusions applied" description="Each rule shows how many requests it removed and the indicator you would get without it, so a reviewer can disagree and see the consequence">
+          <Panel title="Exclusions applied" description="Requests removed by each rule, and the indicator without it.">
             <ExclusionTable ind={ind} />
             <div className="mt-4">
               <SideSignals ind={ind} />

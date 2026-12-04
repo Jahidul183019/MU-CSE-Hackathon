@@ -21,6 +21,7 @@ const (
 	CodeRecentHumanChange     Code = "RECENT_HUMAN_CHANGE"     // 409
 	CodeControllerConflict    Code = "CONTROLLER_CONFLICT"     // 409 self-heal would fight us
 	CodeVerificationMissing   Code = "VERIFICATION_MISSING"    // 409 closure without verification
+	CodeNotRevertible         Code = "NOT_REVERTIBLE"          // 409 no field-level Git revert can undo this
 	CodeConcurrentUpdate      Code = "CONCURRENT_UPDATE"       // 409 optimistic version mismatch
 	CodeIdempotencyInProgress Code = "IDEMPOTENCY_IN_PROGRESS" // 409 same key is still running
 	CodeIdempotencyKeyReused  Code = "IDEMPOTENCY_KEY_REUSED"  // 422 same key, different body

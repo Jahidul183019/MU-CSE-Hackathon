@@ -42,6 +42,20 @@ type Remediation interface {
 	Apply(ctx context.Context, cmd domain.ActionCommand) (domain.ActionOutcome, error)
 }
 
+// GitHost is where a field-level revert PR is proposed (R11; simulated gitpr adapter
+// today, a GitHub/GitLab client later). Every step has an undo for the saga.
+type GitHost interface {
+	CreateBranch(ctx context.Context, repo, branch, base string) error
+	DeleteBranch(ctx context.Context, repo, branch string) error
+	CommitPatch(ctx context.Context, pr domain.RevertPR) (sha string, err error)
+	OpenPR(ctx context.Context, pr domain.RevertPR) (domain.PRState, error)
+	ClosePR(ctx context.Context, repo string, number int) error
+	CIStatus(ctx context.Context, repo string, number int) (string, error)
+	Merge(ctx context.Context, repo string, number int) (mergeSHA string, err error)
+	RevertMerge(ctx context.Context, repo, mergeSHA string) (revertSHA string, err error)
+	WaitSynced(ctx context.Context, repo, mergeSHA string, timeout time.Duration) (time.Time, error)
+}
+
 // Reasoning is the AI (Claude, rules fallback, or fault replay). Owner M3.
 // It returns raw output; output guardrails validate it before use.
 type Reasoning interface {

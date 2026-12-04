@@ -28,6 +28,8 @@ tags:
   - { name: incidents, description: "Lifecycle, history, verification, closure (M1)" }
   - { name: detect, description: "SLO, observations, scenarios, attribution (M2), 501 until landed" }
   - { name: agent, description: "Agent runs, kill switch, adapters, learn (M3), 501 until landed" }
+  - { name: advanced, description: "Part II (R8-R11): 72 h Observe, correlation, attribution, revert saga on scenarios I-Q and the variants" }
+  - { name: platform, description: "R13: the platform's own SLO and the worker dead-man's switch" }
 
 security:
   - {}
@@ -396,6 +398,37 @@ paths:
   /adapters/{port}:             { put:  { tags: [agent], summary: "Swap the Reasoning adapter by configuration (live | recorded | rules | fault); human platform engineer only; recorded as config_changed. Body {adapter}", responses: { "200": { $ref: "#/components/responses/Json" }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } } }
   /calibration:                 { get:  { tags: [agent], summary: "Measured attribution precision, correct-abstention rate and evidence-path validity over every loaded scenario, with config version and seed", responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } } }
   /incidents/{id}/review:       { get:  { tags: [agent], summary: "Post-incident review drafted from the event stream (JSON; ?format=md for Markdown)", responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } } } }
+
+  /advanced/scenarios:          { get:  { tags: [advanced], summary: "Every advanced scenario (I-Q) and variant with its measured verdict, mechanism and severity", responses: { "200": { $ref: "#/components/responses/Json" }, "503": { $ref: "#/components/responses/Error" } } } }
+  /advanced/scenarios/{id}:
+    get:
+      tags: [advanced]
+      summary: "Full Part II evaluation: R8 observation on 72 h counters (4 tiers on real windows, page vs ticket, fast burn, counter resets, no-data gaps, latency SLI, per-merchant SLI, low-traffic guard, occurrences vs timeslices), R9/R10 failure classes (response_flags x reporter), candidates ranked by mechanism, ruled-out changes, every source searched, authorship, grouping, recommendation"
+      parameters:
+          - { name: id, in: path, required: true, schema: { type: string, example: I }, description: "I..Q, or variant:<name>" }
+          - { name: view, in: query, required: false, schema: { type: string, enum: [observation, attribution] } }
+      responses: { "200": { $ref: "#/components/responses/Json" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } }
+  /advanced/scenarios/{id}/inject:
+    post:
+      tags: [advanced]
+      summary: "Declare an incident from the evaluation and record indicator_computed + cause_attributed/cause_declined in history. 201 with the incident; 200 with incident=null when nothing burns. SRE / platform engineer only"
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses: { "200": { $ref: "#/components/responses/Json" }, "201": { $ref: "#/components/responses/Json" }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" }, "503": { $ref: "#/components/responses/Error" } }
+  /advanced/scenarios/{id}/revert-pr:
+    post:
+      tags: [advanced]
+      summary: "R11 field-level revert PR run as a Saga (branch -> commit -> PR -> CI -> merge -> GitOps sync), each step with a compensation. Body {merge?, fail_at?, incident_id?}. Without approval rights the saga stops at an open green PR. 201 completed/stopped; 409 compensated or NOT_REVERTIBLE (no attributed Git change: metastable, outside mesh, flag/configmap, insufficient evidence); 502 compensation_failed. Simulated Git host"
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses: { "201": { $ref: "#/components/responses/Json" }, "403": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" }, "502": { $ref: "#/components/responses/Json" }, "503": { $ref: "#/components/responses/Error" } }
+  /slo/{service}/export:
+    get:
+      tags: [detect]
+      summary: "Export the saved SLO as OpenSLO v1 (default) or Prometheus recording + alerting rules (?format=prometheus), tiers 1-2 page and 3-4 ticket, plus a no-data alert"
+      parameters:
+          - { name: service, in: path, required: true, schema: { type: string, example: payments-api } }
+          - { name: format, in: query, required: false, schema: { type: string, enum: [openslo, prometheus] } }
+      responses: { "200": { description: YAML, content: { application/yaml: { schema: { type: string } } } }, "422": { $ref: "#/components/responses/Error" } }
+  /platform/slo:                { get:  { tags: [platform], summary: "R13: this instance's own availability and latency SLO from its own request counters (probes excluded), outbox freshness, and the worker dead-man's switch (fires when the heartbeat is stale, missing or unreadable)", responses: { "200": { $ref: "#/components/responses/Json" } } } }
 
 components:
   securitySchemes:

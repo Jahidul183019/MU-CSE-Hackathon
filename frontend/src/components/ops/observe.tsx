@@ -119,7 +119,7 @@ export function BurnLadder({ ind }: { ind: Indicator }) {
         Single-window rate for comparison: <span className="font-mono text-foreground tabular">{burn(ind.singleWindowBurn)}</span> over 5 min. A tier pages only when its long and
         short windows burn together. Windows longer than the {ind.window.seconds / 60}-minute fixture use the{' '}
         <span className="font-medium text-foreground">{ind.burnPolicy === 'assume_held' ? 'assume-held' : 'clean-prior'}</span> assumption
-        {ind.burnPolicy === 'assume_held' ? ' (the observed rate held for the whole window, Appendix C).' : ' (the time before the fixture was error-free, Section 17 item 5).'}
+        {ind.burnPolicy === 'assume_held' ? ' (the observed rate held for the whole window).' : ' (the time before the fixture was error-free).'}
       </p>
     </div>
   )

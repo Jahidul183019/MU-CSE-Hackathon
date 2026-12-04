@@ -19,9 +19,11 @@ func wireCore(app *bootstrap.App) httpapi.Deps {
 		Idempotency: app.Store.Idempotency(),
 		Auth:        httpapi.NewAuth(cfg.TokenSecret, cfg.Auth.TokenTTL, cfg.Auth.Users),
 		Metrics:     app.Metrics,
-		Log:         app.Log,
-		Instance:    cfg.Instance,
-		Version:     cfg.Version,
+		// R13: the dead-man's switch reads the same heartbeat the readiness check does.
+		Platform: httpapi.PlatformDeps{Heartbeat: app.Store.LastHeartbeat},
+		Log:      app.Log,
+		Instance: cfg.Instance,
+		Version:  cfg.Version,
 		// Browser origins allowed cross-origin, e.g. the Vercel frontend. Empty = off.
 		// FRONTEND_ORIGIN (one origin) is still read so existing deployments keep working.
 		CORSOrigins: httpapi.ParseOrigins(os.Getenv("CORS_ALLOWED_ORIGINS") + "," + os.Getenv("FRONTEND_ORIGIN")),
