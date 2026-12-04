@@ -54,7 +54,7 @@ npm run preview-data # rebuild src/api/preview/fixtures.generated.json from fixt
 
 - React 19, TypeScript, Vite 8, React Router 7, TanStack Query (2 s polling, which scales predictably behind nginx).
 - Tailwind CSS v4 with shadcn/ui (Radix) components, Motion for state changes, Recharts for the one time series, lucide icons.
-- IBM Plex Sans and Mono, served from the app (no third-party font requests, so the CSP stays `'self'`).
+- Google Sans and Hind Siliguri for interface text, with Source Serif 4 and Noto Serif Bengali for headings. Fonts are self-hosted. [Font licenses](public/font-licenses.txt)
 - `src/api/client.ts` is the only place that talks to the platform. Every mutating call sends an
   `Idempotency-Key`; an action resubmission reuses the same key, so a second click is a replay.
 - `src/api/preview/engine.ts` implements the statement's rules over the fixture aggregates

@@ -50,13 +50,13 @@ export function WelcomePage() {
   const worker = PHOTOS.leafCollection
 
   return (
-    <div className="min-h-dvh bg-white font-[-apple-system,BlinkMacSystemFont,'SF_Pro_Display','Inter_Variable',sans-serif] text-[#1d1d1f] antialiased">
+    <div className="min-h-dvh bg-white font-sans text-[#1d1d1f] antialiased">
       {/* One sticky header, aligned to the hero photograph's edges */}
       <header className="sticky top-0 z-40 border-b border-[#d2d2d7]/70 bg-white/80 backdrop-blur-xl backdrop-saturate-150">
         <div className="mx-auto flex h-14 max-w-[1280px] items-center gap-6 px-4 sm:px-8">
           <Link to="/" aria-label="CHA-BAGAN OPS AI home" className="flex shrink-0 items-center gap-2.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1f7a4d]">
             <Mark className="size-7" />
-            <span className="text-[15px] font-semibold tracking-tight">CHA-BAGAN OPS AI</span>
+            <span className="app-title font-display text-[15px] font-semibold tracking-tight italic">CHA-BAGAN OPS AI</span>
           </Link>
           <nav aria-label="Page sections" className="ml-auto flex items-center gap-6 text-[13px] text-[#1d1d1f]/75">
             {[

@@ -12,7 +12,7 @@ import { backendRoles, historyEvent, incidentSummary, type AttributionPreview, t
 // The preview engine and its fixtures load only when preview mode is used.
 const engine = () => import('./preview/engine').then((m) => m.previewApi)
 const apiBaseUrl = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '').replace(/\/+$/, '')
-const apiUrl = (path: string) => `${apiBaseUrl}/api${path}`
+export const apiUrl = (path: string) => `${apiBaseUrl}/api${path}`
 import type {
   ActionResult,
   AutonomyLevel,
@@ -84,7 +84,7 @@ export const getLastInstance = () => lastInstance
 
 const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
 
-async function request<T>(method: string, path: string, body?: unknown, opts: { idempotencyKey?: string; token?: string; acceptUnavailable?: boolean } = {}): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, opts: { idempotencyKey?: string; token?: string; acceptUnavailable?: boolean; acceptBody?: (status: number, data: unknown) => boolean } = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (method !== 'GET') headers['Idempotency-Key'] = opts.idempotencyKey ?? newKey()
@@ -103,7 +103,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts: { 
   } catch {
     throw new ApiError(res.status >= 400 ? res.status : 502, { error: 'BAD_RESPONSE', message: 'The platform answered with something other than JSON', detail: `HTTP ${res.status} from ${path}` })
   }
-  if (!res.ok && !(opts.acceptUnavailable && res.status === 503 && data && typeof data === 'object' && 'checks' in data)) {
+  if (!res.ok && !(opts.acceptUnavailable && res.status === 503 && data && typeof data === 'object' && 'checks' in data) && !opts.acceptBody?.(res.status, data)) {
     const b = (data ?? {}) as Partial<{ error: string; message: string; detail: string }>
     throw new ApiError(res.status, { error: b.error ?? `HTTP_${res.status}`, message: b.message ?? res.statusText, detail: b.detail })
   }
@@ -141,12 +141,13 @@ async function signIn(role: Role) {
   return login.token
 }
 
-async function mutateLive<T>(method: 'POST' | 'PUT', path: string, body: unknown, actor: Actor, key = newKey()) {
+/** acceptBody lets a caller keep a non-2xx answer that is a result, not a failure (a compensated saga). */
+export async function mutateLive<T>(method: 'POST' | 'PUT', path: string, body: unknown, actor: Actor, key = newKey(), acceptBody?: (status: number, data: unknown) => boolean) {
   try {
-    return await request<T>(method, path, body, { token: await signIn(actor.role), idempotencyKey: key })
+    return await request<T>(method, path, body, { token: await signIn(actor.role), idempotencyKey: key, acceptBody })
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 401 || !tokens.delete(actor.role)) throw error
-    return await request<T>(method, path, body, { token: await signIn(actor.role), idempotencyKey: key })
+    return await request<T>(method, path, body, { token: await signIn(actor.role), idempotencyKey: key, acceptBody })
   }
 }
 

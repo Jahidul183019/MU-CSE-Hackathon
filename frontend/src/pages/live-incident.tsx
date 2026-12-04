@@ -468,7 +468,9 @@ export function LiveIncidentPage({ id, backend }: { id: string; backend: Backend
   const [candidate, setCandidate] = useState(false)
   const detail = useQuery({ queryKey: ['live-incident', id], queryFn: () => backend.incident(id), refetchInterval: 2000 })
   const history = useAudit(id)
-  const observation = useBackendObservation(detail.data?.incident.scenario_id)
+  // Part II incidents (I-Q) are evaluated on 72 h counters by /advanced, not by the A-H workflow.
+  const partTwo = detail.data?.incident.labels?.part === 'II'
+  const observation = useBackendObservation(partTwo ? undefined : detail.data?.incident.scenario_id)
 
   if (detail.isError) {
     const error = describeError(detail.error)
@@ -493,11 +495,24 @@ export function LiveIncidentPage({ id, backend }: { id: string; backend: Backend
             ...(incident.escalation_reason ? [['Escalation reason', incident.escalation_reason] as [string, string]] : []),
           ]} />
         </Panel>
-        {observation.isError ? <ErrorState title={describeError(observation.error).title} /> : observation.data ? (
+        {partTwo && incident.scenario_id ? (
+          <Panel title="Part II evaluation" description="Observed on 72 hours of one-minute counters and attributed by mechanism across four change sources.">
+            <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+              <KeyValue items={[
+                ['Verdict', (incident.labels?.verdict ?? '--').replaceAll('_', ' ')],
+                ['Mechanism', <span key="m" className="font-mono text-xs">{incident.labels?.mechanism ?? '--'}</span>],
+              ]} />
+              <Link className="text-sm font-medium text-primary hover:underline" to={`/advanced/${encodeURIComponent(incident.scenario_id)}`} state={{ incidentId: incident.id }}>
+                Open the full evaluation and the revert PR →
+              </Link>
+            </div>
+          </Panel>
+        ) : null}
+        {partTwo ? null : observation.isError ? <ErrorState title={describeError(observation.error).title} /> : observation.data ? (
           <LiveObservation indicator={observation.data.indicator} routes={observation.data.routes} title="Scenario observation under current policy" />
         ) : observation.isLoading ? <LoadingRows rows={3} /> : null}
         {observation.data?.fixture_logs?.length ? <LogAnalysis incident={incident} backend={backend} observation={observation.data} onCandidate={setCandidate} /> : null}
-        {incident.source === 'detector' && incident.scenario_id ? (
+        {incident.source === 'detector' && incident.scenario_id && !partTwo ? (
           <>
             <IncidentImpact incident={incident} backend={backend} />
             <FixtureWorkflow incident={incident} backend={backend} history={history.data ?? []} observation={observation.data} candidate={candidate} />

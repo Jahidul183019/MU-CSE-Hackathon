@@ -17,6 +17,9 @@ const IncidentsPage = lazy(() => import('@/pages/incidents').then((m) => ({ defa
 const LabPage = lazy(() => import('@/pages/lab').then((m) => ({ default: m.LabPage })))
 const OverviewPage = lazy(() => import('@/pages/overview').then((m) => ({ default: m.OverviewPage })))
 const SloPage = lazy(() => import('@/pages/slo').then((m) => ({ default: m.SloPage })))
+const AdvancedListPage = lazy(() => import('@/pages/advanced').then((m) => ({ default: m.AdvancedListPage })))
+const AdvancedDetailPage = lazy(() => import('@/pages/advanced').then((m) => ({ default: m.AdvancedDetailPage })))
+const PlatformPage = lazy(() => import('@/pages/platform').then((m) => ({ default: m.PlatformPage })))
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true, staleTime: 1000 } },
@@ -59,7 +62,10 @@ export default function App() {
                 <Route path="incidents" element={<IncidentsPage />} />
                 <Route path="incidents/:id" element={<IncidentPage />} />
                 <Route path="lab" element={<LabPage />} />
+                <Route path="advanced" element={<AdvancedListPage />} />
+                <Route path="advanced/:id" element={<AdvancedDetailPage />} />
                 <Route path="slo" element={<SloPage />} />
+                <Route path="platform" element={<PlatformPage />} />
                 <Route path="audit" element={<AuditPage />} />
                 <Route path="*" element={<NotFound />} />
               </Route>
