@@ -181,7 +181,8 @@ function FixtureWorkflow({ incident, backend, history, observation, candidate }:
   const refusal = history.findLast((event) => event.type === 'action_refused')
   const reviewing = ['DETECTED', 'ATTRIBUTING', 'NEEDS_REVIEW'].includes(incident.status)
   const needsSafetyReview = observation?.fixture_evidence?.controllers?.some((entry) => entry.self_heal) ||
-    observation?.fixture_evidence?.config_revisions?.some((entry) => entry.is_emergency)
+    observation?.fixture_evidence?.config_revisions?.some((entry) => entry.is_emergency) ||
+    !!observation?.fixture_evidence?.remediation_attempt
   const replayVersion = execution?.request_version
 
   return (

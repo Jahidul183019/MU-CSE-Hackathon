@@ -108,12 +108,13 @@ records ─► input guard (injection flagged) ─► Claude Haiku (Anthropic Me
 ```
 - Measured: live p50 about 1.4 s, p95 about 2.3 s; cache hit about 20 ms; DEMO_MODE about 13 ms. See [`docs/AI_EVAL.md`](../docs/AI_EVAL.md).
 - `make ai-eval` (13 cases + latency report), `make ai-record` (refresh DEMO_MODE answers), `make test-ai-live`.
-- Key: `CLAUDE_API_KEY` in `.env` (gitignored), read by the API containers only. The browser never sees it.
+- Keys: `CLAUDE_API_KEY` and `GEMINI_API_KEYS` (comma-separated) in `.env` (gitignored), read by the API containers only. The browser never sees them.
+- Latency hedge: Claude starts at once; the Gemini key pool joins after `AI_HEDGE_MS` (3000) or as soon as Claude fails, and the first valid answer wins. Inside the pool, keys rotate round-robin; a rate-limited or rejected key rests (provider's retry time, 6 h for an invalid key) and the next key is tried; a busy or slow model rests 2 min and the next model in `GEMINI_MODELS` starts (staggered by `GEMINI_HEDGE_MS`). Ported from the CivicTrust provider pool. `/api/ai/status` shows `live` (Claude) and `backup` (Gemini: key count, resting keys by index, answers per model; never a key).
 
 ## Configuration
 `config/platform.example.yaml` (committed). Copy it to `config/platform.yaml` (gitignored) to override.
 The environment wins over the file: `DATABASE_URL`, `INSTANCE_ID`, `HTTP_ADDR`, `AUTH_TOKEN_SECRET`, `LOG_LEVEL`, `APP_VERSION`, `WORKER_METRICS_ADDR`,
-`CLAUDE_API_MODEL`, `CLAUDE_API_EFFORT`, `CLAUDE_API_KEY`, `LLM_TIMEOUT_S`, `LLM_BUDGET_S`, `DEMO_MODE`, `AI_RECORDINGS_FILE`.
+`CLAUDE_API_MODEL`, `CLAUDE_API_EFFORT`, `CLAUDE_API_KEY`, `GEMINI_API_KEYS`, `GEMINI_MODELS`, `GEMINI_HEDGE_MS`, `AI_HEDGE_MS`, `LLM_TIMEOUT_S`, `LLM_BUDGET_S`, `DEMO_MODE`, `AI_RECORDINGS_FILE`.
 See `/.env.example`.
 
 ## Credits

@@ -317,6 +317,23 @@ func (s *server) proposeFixturePlan(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// A remediation already ran and the service is still failing (scenario H: the prior
+	// revision is also broken). Rolling back again would loop, so stop and hand the full
+	// evidence bundle to a human.
+	if attempt := source.RemediationAttempt; attempt != nil {
+		var revisions []fixtureChange
+		_ = json.Unmarshal(source.Revisions, &revisions)
+		logIDs := make([]string, 0, len(source.Logs))
+		for _, l := range source.Logs {
+			logIDs = append(logIDs, l.ID)
+		}
+		s.fixtureTransition(w, r, inc, intermediate, domain.StatusEscalated, lifecycle.ViaPlan, domain.EventActionRefused,
+			"The "+attempt.Action+" of "+attempt.Target+" at "+attempt.At+" did not restore service ("+attempt.Note+
+				"). No automatic retry; escalated to a human with the evidence bundle.",
+			map[string]any{"guard": "remediation-failed", "attempt": attempt, "revisions": revisions,
+				"log_ids": logIDs, "automatic_retries": 0})
+		return
+	}
 	cfg, err := s.sloFor(r, DefaultService)
 	if err != nil {
 		s.fail(w, r, err)

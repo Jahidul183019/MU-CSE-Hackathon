@@ -34,6 +34,10 @@ x-backend-env: &backend-env
   CLAUDE_API_MODEL: ${CLAUDE_API_MODEL:-claude-haiku-4-5-20251001}
   CLAUDE_API_EFFORT: ${CLAUDE_API_EFFORT:-}               # empty for Haiku 4.5 (it rejects effort)
   CLAUDE_API_KEY: ${CLAUDE_API_KEY:-}                     # empty = recordings + rules only
+  GEMINI_API_KEYS: ${GEMINI_API_KEYS:-}                   # comma-separated key pool; raced against Claude
+  GEMINI_MODELS: ${GEMINI_MODELS:-gemini-3.5-flash-lite,gemini-3.5-flash,gemini-flash-lite-latest}
+  GEMINI_HEDGE_MS: ${GEMINI_HEDGE_MS:-4000}               # next Gemini model starts if the current one is this slow
+  AI_HEDGE_MS: ${AI_HEDGE_MS:-3000}                       # Gemini joins the race if Claude is this slow (or failed)
   LLM_TIMEOUT_S: ${LLM_TIMEOUT_S:-15}                     # per attempt
   LLM_BUDGET_S: ${LLM_BUDGET_S:-20}                       # whole live attempt incl. one repair; under the 30s handler timeout
   DEMO_MODE: ${DEMO_MODE:-false}                          # true = recorded answers, then rules; no network

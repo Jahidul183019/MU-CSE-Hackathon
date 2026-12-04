@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -100,6 +101,28 @@ func TestCheckpointFixtureRollback(t *testing.T) {
 	version(g, "ESCALATED")
 	if g.body["decision"].(map[string]any)["controller"] != "argocd" {
 		t.Fatal("missing controller refusal")
+	}
+
+	// H: a rollback already ran and the prior revision is also broken -> no retry, escalate.
+	id, v = makeIncident("H")
+	hb := h.do("POST", "/api/incidents/"+id+"/attribution", "sre-demo", "h-attribution",
+		`{"decision":"rejected","note":"rollback target is also broken","expected_version":`+fmt.Sprint(v)+`}`)
+	if hb.status != http.StatusOK {
+		t.Fatalf("H attribution: %d %v", hb.status, hb.body)
+	}
+	v = hb.body["incident"].(map[string]any)["version"].(float64)
+	hp := post(id, "plans", "sre-demo", "h-plan", map[string]any{"expected_version": v}, 200)
+	version(hp, "ESCALATED")
+	hd := hp.body["decision"].(map[string]any)
+	if hd["guard"] != "remediation-failed" || hd["automatic_retries"] != float64(0) || hd["attempt"] == nil {
+		t.Fatalf("H must escalate with the evidence bundle and no retry: %v", hd)
+	}
+	if again := h.do("POST", "/api/incidents/"+id+"/plans", "sre-demo", "h-plan-again", `{"expected_version":`+fmt.Sprint(v+1)+`}`); again.status == http.StatusOK &&
+		again.body["incident"].(map[string]any)["status"] != "ESCALATED" {
+		t.Fatalf("H must not start another automatic attempt: %v", again.body)
+	}
+	if hist := h.do("GET", "/api/incidents/"+id+"/history", "sre-demo", "", ""); hist.status != http.StatusOK {
+		t.Fatalf("H history must stay readable: %d", hist.status)
 	}
 
 	e := h.do("POST", "/api/scenarios/E/inject", "sre-demo", "inject-E", "{}")
