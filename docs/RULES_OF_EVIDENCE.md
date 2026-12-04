@@ -31,13 +31,13 @@ Every claim is labelled **implemented** (code exists and an automated test asser
 | Claim | Label | Test (steps) | Observed | Limitations |
 |---|---|---|---|---|
 | A state transition asserted on the resulting history | implemented | `backend/internal/core/incident/service_test.go` (`TestTransitionRecordsBeforeAndAfter` and others); Postgres `TestFullLifecycleRoundTrip` | pass | — |
-| Lint and format check | implemented | `make lint` (gofmt, go vet); `make lint-ci` (golangci-lint); `npx oxlint` | `make lint` and oxlint are clean. `make lint-ci` reports **9 issues** in existing code (unchecked `resp.Body.Close` in the Gemini adapter, staticcheck suggestions, 2 unused functions), so CI's lint job is red on `main` | not fixed yet |
+| Lint and format check | implemented | `make lint` (gofmt, go vet); `make lint-ci` (golangci-lint); `npx oxlint` | `make lint` and oxlint are clean. CI's golangci-lint reports **19 issues** on `main` after PR #15 (5 Dec): errcheck 2 (unchecked `resp.Body.Close` in the Gemini adapter), errorlint 1, gosec 4 (`crypto/sha1` in the simulated `gitpr` host, 2 taint warnings in `routes_advanced.go`), staticcheck 10 (style suggestions), unused 2. CI's lint job is red | not fixed yet |
 | The eight scenarios replayed from the fixtures, with what the platform did recorded | measured, simulated | `python3 scripts/acceptance_cp2.py --report` | 51/51 in `docs/ACCEPTANCE_CP2.md` (22:28 BST) | one run on one laptop |
 | Two identical action submissions with the same idempotency key: one effect, two records | implemented | `TestSameKeyTwiceOneEffectTwoRecords` (HTTP); `TestIdempotencyKeyReservedOnce` (Postgres, 10 concurrent reservations); `TestScenarioAFullChain`; smoke test | pass | — |
 | Concurrent decisions: one wins, the loser gets `CONCURRENT_UPDATE` | implemented | Postgres `TestConcurrentDecisionsOneWins`; smoke-test race across api-1 and api-2 | pass | — |
-| No data races in the tested code | implemented | `go test -race ./...` with Postgres, as CI runs it | pass, no race reported | finds races only in code paths the tests run |
+| No data races in the tested code | implemented | `go test -race ./...` with Postgres, as CI runs it | pass, no race reported (re-run 5 Dec on the merged code, including the restart test and the 6 Postgres store tests on Postgres 16) | finds races only in code paths the tests run |
 | The AI reads proxy logs correctly | measured | `python3 scripts/ai_eval.py --runs 3 --report` | 13/13 correct on the first run; p50 3154 ms, p95 3612 ms (`docs/AI_EVAL.md`, 19:55 BST) | 13 cases over home Wi-Fi; latency varies with the link |
-| Dependency vulnerabilities | measured | `govulncheck` in CI | **fails**: GO-2026-6859 in `net/http`, fixed in Go 1.26.11 | not fixed yet |
+| Dependency vulnerabilities | measured | `govulncheck` in CI | **fails** on `main` (5 Dec): 4 standard-library vulnerabilities in the Go 1.26 toolchain: GO-2026-6859, GO-2026-6617, GO-2026-6613 (`net/http`) and GO-2026-6809 (`crypto/x509`); all are fixed in Go 1.26.11. No third-party module is affected | not fixed yet (needs a Go toolchain bump) |
 
 ## Not tested
 
