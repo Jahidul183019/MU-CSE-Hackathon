@@ -1,0 +1,9 @@
+# Context is the repository root; send only what the edge image needs.
+*
+!frontend/
+!deploy/nginx/nginx.conf
+frontend/node_modules
+frontend/dist
+frontend/test-results
+frontend/playwright-report
+frontend/.env*
