@@ -28,6 +28,12 @@ Statement Section 13 checks (exclusions, cause links, rephrasing, AI failure). R
 cd backend && go test -v -run 'Exclusion|EveryCause|Rephrased|ControlledAI|NoAttribution' ./test/workflow/
 ```
 
+Safety guards, one unit test per guard (Part II, Section 19):
+
+```bash
+cd backend && go test -v ./test/core/safety/
+```
+
 Error budget survives a restart (needs Postgres; `make test-integration` does not run this package):
 
 ```bash
