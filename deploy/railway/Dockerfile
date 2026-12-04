@@ -19,7 +19,8 @@ WORKDIR /app
 COPY --from=build /out/ /app/
 COPY config/platform.example.yaml config/ai-recordings.json /app/config/
 COPY fixtures/corrected/ /app/fixtures/corrected/
-COPY fixtures/advanced/scenario-Q.json /app/fixtures/advanced/scenario-Q.json
+# Part II (R8-R11): scenarios I-Q and the variants, read by the OTLP fixture adapter.
+COPY fixtures/advanced/ /app/fixtures/advanced/
 COPY fixtures/agentic/llm-faults.json /app/fixtures/agentic/llm-faults.json
 USER app
 ENV CONFIG_FILE=/app/config/platform.example.yaml FIXTURES_DIR=/app/fixtures/corrected HTTP_ADDR=:8080 WORKER_METRICS_ADDR=:9101

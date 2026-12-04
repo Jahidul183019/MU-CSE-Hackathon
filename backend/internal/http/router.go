@@ -49,6 +49,10 @@ type Deps struct {
 	Agent  AgentDeps  // M3: declared in routes_agent.go, wired in cmd/api/wire_agent.go
 	// Workflow is the core incident chain (core/workflow), wired in cmd/api.
 	Workflow WorkflowDeps
+	// Advanced is the Part II evaluator (routes_advanced.go), wired in cmd/api/wire_advanced.go.
+	Advanced *AdvancedDeps
+	// Platform feeds R13 self-observation (routes_platform.go).
+	Platform PlatformDeps
 }
 
 type server struct {
@@ -68,7 +72,8 @@ func NewRouter(d Deps) http.Handler {
 	// Ops endpoints at the root, for container health checks and Prometheus.
 	r.Get("/healthz", s.healthz)
 	r.Get("/readyz", s.readyz)
-	r.Method(http.MethodGet, "/metrics", promhttp.HandlerFor(d.Metrics.Registry, promhttp.HandlerOpts{}))
+	// Each scrape refreshes the dead-man gauges first, so the exported alert never reads a stale value.
+	r.Method(http.MethodGet, "/metrics", s.refreshDeadMan(promhttp.HandlerFor(d.Metrics.Registry, promhttp.HandlerOpts{})))
 
 	r.Route("/api", func(api chi.Router) {
 		api.Use(s.timeout, s.limitBody, s.identify)
@@ -77,10 +82,12 @@ func NewRouter(d Deps) http.Handler {
 		api.Get("/healthz", s.healthz)
 		api.Get("/readyz", s.readyz)
 
-		s.mountAuth(api)      // auth.go (M1)
-		s.mountIncidents(api) // routes_incidents.go (M1)
-		s.mountDetect(api)    // routes_detect.go (M2)
-		s.mountAgent(api)     // routes_agent.go (M3)
+		s.mountAuth(api)                        // auth.go (M1)
+		s.mountIncidents(api)                   // routes_incidents.go (M1)
+		s.mountDetect(api)                      // routes_detect.go (M2)
+		s.mountAgent(api)                       // routes_agent.go (M3)
+		s.mountAdvanced(api)                    // routes_advanced.go (Part II: R8-R10, scenarios I-Q)
+		api.Get("/platform/slo", s.platformSLO) // routes_platform.go (R13: own SLO + dead-man's switch)
 	})
 	return r
 }
