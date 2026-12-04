@@ -33,8 +33,6 @@ const KIND_HINT: Record<IngestKind, string> = {
   bundle: 'A whole incident window in the advanced-fixture shape',
 }
 
-const REAL_LIFE_I = ['01-metrics-grid.json', '02-metrics-samples.json', '03-traces.json', '04-logs.json', '05-changes.json']
-
 const kb = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 const defaultId = () => `judge-${new Date().toISOString().slice(5, 19).replace(/[-T:]/g, '')}`
 
@@ -66,7 +64,7 @@ function UploadPanel({ onDone }: { onDone: (id: string) => void }) {
   const fetchFiles = async (paths: string[]) =>
     add(await Promise.all(paths.map(async (p) => new File([await (await fetch(p)).blob()], p.split('/').pop() ?? p, { lastModified: 1 }))))
   const sample = () => fetchFiles(['/samples/seed-I-bundle.json'])
-  const realLife = () => fetchFiles(REAL_LIFE_I.map((f) => `/samples/real-life-i/${f}`))
+  const realLife = () => fetchFiles(['/samples/real-life-I.json'])
   const patch = (i: number, p: Partial<Entry>) => setEntries((cur) => cur.map((e, j) => (j === i ? { ...e, ...p } : e)))
   const validId = /^[a-z0-9][a-z0-9-]{0,47}$/.test(id)
   const sendable = entries.filter((e) => e.kind && e.doc !== undefined)
@@ -132,7 +130,7 @@ function UploadPanel({ onDone }: { onDone: (id: string) => void }) {
         <input ref={input} type="file" accept=".json,application/json" multiple className="hidden" onChange={(e) => { if (e.target.files) void add(e.target.files); e.target.value = '' }} />
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        No export at hand? <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => void realLife()} disabled={busy}>Use real-life sample files</button> (seed I as an exporter sends it: target labels, shuffled samples in mixed time formats, a retried change, an injected instruction; expect I must MATCH) or <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => void sample()} disabled={busy}>the seed I bundle</button>.
+        No export at hand? <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => void realLife()} disabled={busy}>Use a real-life sample</button> (seed I as an exporter sends it: target labels, noise series, a retried change, an injected instruction; expect I must MATCH; more in backend/testdata/live-upload) or <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => void sample()} disabled={busy}>the seed I bundle</button>.
       </p>
 
       {entries.length ? (
