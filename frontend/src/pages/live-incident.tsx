@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
-import type { BackendIncident, BackendIncidentView, BackendObservation, FixtureAgentInput, FixtureWorkflowInput, FixtureWorkflowStep } from '@/api/backend'
+import type { BackendIncident, BackendIncidentView, BackendObservation, BackendPlanView, BackendVerificationResult, FixtureAgentInput, FixtureWorkflowInput, FixtureWorkflowStep } from '@/api/backend'
 import type { ConfigRevision, HistoryEvent } from '@/api/types'
 import { configCandidate } from '@/api/config-candidate'
 import type { PlatformApi } from '@/api/client'
@@ -160,6 +160,78 @@ function LogAnalysis({ incident, backend, observation, onCandidate }: { incident
   )
 }
 
+const words = (value: string) => value.replaceAll('_', ' ')
+const verdictTone = (verdict?: string) => verdict === 'REFUSE' ? 'critical' : verdict === 'HOLD' ? 'warning' : verdict === 'PASS' ? 'good' : 'neutral'
+const outcomeTone = (outcome: string) => outcome === 'refused' ? 'critical' : outcome === 'awaiting_approval' ? 'warning' : 'good'
+
+// The ordered recovery ladder exactly as the backend planned it (GET /incidents/{id}/plan):
+// every action with its ladder level, safety classification and the guard decisions.
+function PlanLadder({ view }: { view: BackendPlanView }) {
+  const { plan } = view
+  const actions = [...(plan.actions ?? [])].sort((a, b) => a.ladder_rank - b.ladder_rank)
+  const twin = new Map((view.twin ?? []).map((prediction) => [prediction.action_id, prediction]))
+  return (
+    <div className="space-y-3 rounded-md border p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="font-medium">Recovery ladder · least to most invasive</p>
+        <Pill tone={outcomeTone(plan.outcome)}>{words(plan.outcome)}</Pill>
+        {plan.edited ? <Pill tone="info">Edited by approver</Pill> : null}
+        {view.source !== 'proposed' ? <Pill>{view.source}</Pill> : null}
+      </div>
+      {plan.blocker ? <p className="font-medium text-warning">{plan.blocker.guard}: {plan.blocker.reason}</p> : null}
+      <ol className="space-y-2">
+        {actions.map((action) => {
+          const prediction = twin.get(action.id)
+          return (
+            <li key={action.id} className={`rounded-md border px-3 py-2 ${action.recommended ? 'border-primary' : ''}`}>
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                <span className="font-mono text-xs text-muted-foreground">#{action.ladder_rank}</span>
+                <span className="font-medium capitalize">{words(action.ladder_level)}</span>
+                <span className="break-all text-muted-foreground">{action.target}</span>
+                {action.recommended ? <Pill tone="brand">Recommended</Pill> : null}
+                <Pill tone={verdictTone(action.safety.verdict)}>{action.safety.verdict}</Pill>
+              </div>
+              {action.sets?.length ? (
+                <ul className="mb-2 list-disc pl-5">{action.sets.map((set) => (
+                  <li key={set.field}><span className="font-mono break-all">{set.field}</span> · {set.from} → {set.to}</li>
+                ))}</ul>
+              ) : null}
+              <KeyValue items={[
+                ['Idempotency', words(action.idempotency_class)],
+                ['Reversible', `${action.reversible ? 'Yes' : 'No'} · ${action.reversibility}`],
+                ['Blast radius', action.blast_radius],
+                ['Autonomy needed', action.required_autonomy],
+                ['Why', action.reason],
+                ...(action.safety.blocker ? [['Held by', `${action.safety.blocker.guard}: ${action.safety.blocker.reason}`] as [string, string]] : []),
+                ...(prediction ? [['Pre-flight twin', `${prediction.recovers ? 'Recovers' : 'Does not recover'} · predicted user-visible errors ${pct(prediction.predicted_error_rate)}${
+                  prediction.flap_expected ? ` · flaps: ${prediction.reverted_by} reverts it within ${prediction.revert_within_seconds}s` : ''} (${prediction.label})`] as [string, string]] : []),
+              ]} />
+              {action.safety.results?.length ? (
+                <details className="mt-2">
+                  <summary className="cursor-pointer text-xs font-medium text-primary">Safety checklist ({action.safety.results.length} guards)</summary>
+                  <ul className="mt-2 space-y-1 text-xs">{action.safety.results.map((result) => (
+                    <li key={result.guard} className="flex flex-wrap gap-2">
+                      <Pill tone={verdictTone(result.verdict)}>{result.verdict}</Pill>
+                      <span className="font-medium">{result.guard}</span>
+                      <span className="text-muted-foreground">{result.reason}</span>
+                    </li>
+                  ))}</ul>
+                </details>
+              ) : null}
+            </li>
+          )
+        })}
+      </ol>
+      {plan.ruled_out?.length ? (
+        <div><p className="font-medium">Ruled out</p><ul className="list-disc pl-5 text-muted-foreground">{plan.ruled_out.map((entry) => <li key={entry}>{entry}</li>)}</ul></div>
+      ) : null}
+      {plan.checks?.length ? (
+        <div><p className="font-medium">Checks</p><ul className="list-disc pl-5 text-muted-foreground">{plan.checks.map((check) => <li key={check}>{check}</li>)}</ul></div>
+      ) : null}
+    </div>
+  )
+}
+
 function FixtureWorkflow({ incident, backend, history, observation, candidate }: {
   incident: BackendIncident; backend: Backend; history: HistoryEvent[]; observation?: BackendObservation; candidate: boolean
 }) {
@@ -167,26 +239,37 @@ function FixtureWorkflow({ incident, backend, history, observation, candidate }:
   const paused = useStatus().data?.killSwitch
   const [note, setNote] = useState('')
   const change = useOpsMutation(
-    ({ step, input }: { step: FixtureWorkflowStep; input: FixtureWorkflowInput }) => backend.fixtureWorkflow(incident.id, step, input, actor),
+    ({ step, input, key }: { step: FixtureWorkflowStep; input: FixtureWorkflowInput; key?: string }) => backend.fixtureWorkflow(incident.id, step, input, actor, key),
     (result) => result.replayed ? 'Replay suppressed: the simulated action ran once.' : `Recorded · ${result.incident.status.toLowerCase().replaceAll('_', ' ')}`,
   )
-  const submit = (step: FixtureWorkflowStep, input: Omit<FixtureWorkflowInput, 'expected_version'> = {}, version = incident.version) =>
-    change.mutate({ step, input: { ...input, expected_version: version } })
+  const submit = (step: FixtureWorkflowStep, input: Omit<FixtureWorkflowInput, 'expected_version'> = {}, version = incident.version, key?: string) =>
+    change.mutate({ step, input: { ...input, expected_version: version }, key })
   const canOperate = actor.role === 'sre' || actor.role === 'platform'
   const cause = history.findLast((event) => event.type === 'cause_attributed')?.data?.fixture_cause as
     { changes: ConfigRevision[]; evidence: string[]; adapter: string } | undefined
-  const plan = history.findLast((event) => event.type === 'plan_proposed')?.data?.fixture_plan as
-    { id: string; changes: ConfigRevision[]; checks: string[] } | undefined
-  const execution = history.findLast((event) => event.type === 'action_executed')?.data
+  const proposed = history.some((event) => event.type === 'plan_proposed')
+  const planView = useQuery({
+    queryKey: ['incident-plan', incident.id, incident.version],
+    queryFn: () => backend.plan(incident.id),
+    enabled: proposed,
+  })
+  const plan = planView.data?.plan
+  const recommended = plan?.actions?.find((action) => action.id === plan.recommended_action)
+  const execution = history.findLast((event) => event.type === 'action_executed')?.data as
+    { action_id?: string; request_version?: number; idempotency_key?: string } | undefined
   const refusal = history.findLast((event) => event.type === 'action_refused')
   const reviewing = ['DETECTED', 'ATTRIBUTING', 'NEEDS_REVIEW'].includes(incident.status)
   const needsSafetyReview = observation?.fixture_evidence?.controllers?.some((entry) => entry.self_heal) ||
     observation?.fixture_evidence?.config_revisions?.some((entry) => entry.is_emergency) ||
     !!observation?.fixture_evidence?.remediation_attempt
-  const replayVersion = execution?.request_version
+  // A replay resubmits the original request: same action, same expected version, same
+  // Idempotency-Key. The backend answers with the stored outcome and records action_replayed.
+  const replay = execution?.action_id && plan && execution.action_id === plan.recommended_action &&
+    typeof execution.request_version === 'number' && execution.idempotency_key
+    ? { action_id: execution.action_id, version: execution.request_version, key: execution.idempotency_key } : undefined
 
   return (
-    <Panel title="Attribution and remediation" description="Confirmed decisions persist in the audit log. Rollback changes fixture state only.">
+    <Panel title="Attribution and remediation" description="Confirmed decisions persist in the audit log. Actions run against the simulated cluster; nothing touches a real mesh.">
       <div className="space-y-4 text-sm">
         {cause ? <KeyValue items={[
           ['Confirmed revision', cause.changes[0]?.commit_sha],
@@ -207,26 +290,25 @@ function FixtureWorkflow({ incident, backend, history, observation, candidate }:
           </div>
         ) : null}
         {canOperate && (incident.status === 'ATTRIBUTED' || incident.status === 'PLANNING') ? (
-          <Button disabled={change.isPending} onClick={() => submit('plans')}>Propose simulated rollback</Button>
+          <Button disabled={change.isPending} onClick={() => submit('plans')}>Propose recovery plan</Button>
         ) : null}
-        {plan ? (
-          <div className="space-y-2 rounded-md border p-3">
-            <p className="font-medium">Recovery ladder · Rollback</p>
-            <ul className="list-disc space-y-1 pl-5">{plan.changes.map((entry) => (
-              <li key={entry.field}><span className="font-mono break-all">{entry.field}</span> · {entry.current_value} → {entry.previous_value}</li>
-            ))}</ul>
-            <ul className="list-disc pl-5 text-muted-foreground">{plan.checks.map((check) => <li key={check}>{check}</li>)}</ul>
+        {proposed && planView.isLoading ? <LoadingRows rows={3} /> : null}
+        {planView.isError ? <ErrorState title={describeError(planView.error).title} detail={describeError(planView.error).detail} /> : null}
+        {planView.data ? <PlanLadder view={planView.data} /> : null}
+        {plan && recommended ? (
+          <div className="space-y-2">
             {incident.status === 'AWAITING_APPROVAL' ? actor.role === 'platform' ? (
               <div className="flex flex-wrap gap-2">
-                <Button disabled={change.isPending} onClick={() => submit('approvals', { action_id: plan.id, decision: 'approved' })}>Approve rollback</Button>
-                <Button variant="outline" disabled={change.isPending} onClick={() => submit('approvals', { action_id: plan.id, decision: 'rejected' })}>Reject rollback</Button>
+                <Button disabled={change.isPending} onClick={() => submit('approvals', { action_id: recommended.id, decision: 'approved' })}>Approve {words(recommended.ladder_level)}</Button>
+                <Button variant="outline" disabled={change.isPending} onClick={() => submit('approvals', { action_id: recommended.id, decision: 'rejected' })}>Reject {words(recommended.ladder_level)}</Button>
               </div>
-            ) : <p className="text-muted-foreground">The platform engineer must approve this change.</p> : null}
+            ) : <p className="text-muted-foreground">The platform engineer must approve {recommended.id}.</p> : null}
             {canOperate && incident.status === 'EXECUTING' ? (
-              <Button disabled={change.isPending || paused === true} onClick={() => submit('actions', { action_id: plan.id })}>Run simulated rollback</Button>
+              <Button disabled={change.isPending || paused === true} onClick={() => submit('actions', { action_id: recommended.id })}>Run {words(recommended.ladder_level)} (simulated)</Button>
             ) : null}
-            {canOperate && execution?.action_id === plan.id && typeof replayVersion === 'number' && incident.status === 'VERIFYING' ? (
-              <Button variant="outline" disabled={change.isPending} onClick={() => submit('actions', { action_id: plan.id }, replayVersion)}>Replay same action</Button>
+            {canOperate && replay && incident.status === 'VERIFYING' ? (
+              <Button variant="outline" disabled={change.isPending}
+                onClick={() => submit('actions', { action_id: replay.action_id }, replay.version, replay.key)}>Replay same action</Button>
             ) : null}
           </div>
         ) : null}
@@ -238,48 +320,82 @@ function FixtureWorkflow({ incident, backend, history, observation, candidate }:
   )
 }
 
+function MeasuredResult({ result }: { result: BackendVerificationResult }) {
+  return (
+    <div className="space-y-2 rounded-md border p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="font-medium">Measured by the platform</p>
+        <Pill tone={result.recovered ? 'good' : 'serious'}>{result.recovered ? 'Recovered' : 'Not recovered'}</Pill>
+        <Pill>{result.label}</Pill>
+      </div>
+      <KeyValue items={[
+        ['User-visible error rate', `${pct(result.pre_error_rate)} → ${pct(result.post_error_rate)}`],
+        ['SLI after', `${pct(result.post_sli, 3)} (objective ${pct(result.objective, 3)})`],
+        ['Burn after', `${result.post_burn.toFixed(1)}×`],
+        ['Cause removed', `${result.cause_removed ? 'Yes' : 'No'}${result.mechanism_counter ? ` · ${result.mechanism_counter} ${result.mechanism_before} → ${result.mechanism_after}` : ''}`],
+        ['Symptom resolved', result.symptom_resolved ? 'Yes' : 'No'],
+        ['Budget consumed', `${result.budget_consumed_failures} failed requests (${result.budget_consumed_percent.toFixed(2)}% of the budget)`],
+        ['Reason', result.reason],
+      ]} />
+    </div>
+  )
+}
+
 function Lifecycle({ view, backend }: { view: BackendIncidentView; backend: Backend }) {
   const { actor } = useSession()
   const incident = view.incident
   const latest = view.verifications?.at(-1)
   const canWrite = actor.role === 'sre' || actor.role === 'platform'
+  // Detector incidents carry telemetry, so the server measures recovery and the budget.
+  // Manual incidents have none, so a person records what they observed.
+  const measured = incident.source === 'detector' && !!incident.scenario_id
   const verify = useOpsMutation(
     (data: FormData) => {
+      const reason = String(data.get('reason') ?? '').trim()
+      if (measured) return backend.verification(incident.id, { reason, expected_version: incident.version }, actor)
       const recovered = data.get('recovered') === 'yes'
       const sli = String(data.get('sli') ?? '').trim()
       return backend.verification(incident.id, {
         recovered,
         cause_removed: data.has('cause_removed'),
         symptom_resolved: recovered,
-        reason: String(data.get('reason')).trim(),
+        reason,
         ...(sli ? { sli_after: Number(sli) / 100 } : {}),
         expected_version: incident.version,
       }, actor)
     },
-    () => 'Verification recorded',
+    (result) => {
+      if (result.measured_by !== 'server') return 'Verification recorded'
+      const measurement = result.verification as BackendVerificationResult
+      return measurement.recovered ? 'Measured: the indicator recovered' : { warning: 'Measured: the indicator did not recover', detail: measurement.reason }
+    },
   )
+  const measurement = verify.data?.measured_by === 'server' ? verify.data.verification as BackendVerificationResult : undefined
   const close = useOpsMutation(
     (data: FormData) => backend.closure(incident.id, {
       recovery_note: String(data.get('note')).trim(),
-      budget_consumed_failures: Number(data.get('failures')),
-      budget_consumed_percent: Number(data.get('budget')),
+      ...(measured ? {} : {
+        budget_consumed_failures: Number(data.get('failures')),
+        budget_consumed_percent: Number(data.get('budget')),
+      }),
       expected_version: incident.version,
     }, actor),
     () => 'Incident closed',
   )
 
   return (
-    <Panel title="Recovery records">
+    <Panel title="Recovery records" description={measured ? 'Recovery is measured by the platform from the indicator, not entered by hand. Closing stays a human act.' : undefined}>
       <div className="space-y-4 text-sm">
+        {measurement ? <MeasuredResult result={measurement} /> : null}
         {view.verifications?.map((record) => (
           <div key={record.id} className="border-b pb-3">
             <KeyValue items={[
               ['Outcome', record.recovered ? 'Recovered' : 'Did not recover'],
               ['Cause removed', record.cause_removed ? 'Yes' : 'No'],
               ['Symptom resolved', record.symptom_resolved ? 'Yes' : 'No'],
-              ['SLI after', pct(record.sli_after)],
-              ['Recorded by', `${record.recorded_by.name || record.recorded_by.id} · ${bstDateTime(record.recorded_at)}`],
-              ...(record.reason ? [['Reason', record.reason] as [string, string]] : []),
+              ['SLI after', pct(record.sli_after, 3)],
+              [measured ? 'Requested by' : 'Recorded by', `${record.recorded_by.name || record.recorded_by.id} · ${bstDateTime(record.recorded_at)}`],
+              ...(record.reason ? [[measured ? 'Measurement' : 'Reason', record.reason] as [string, string]] : []),
             ]} />
           </div>
         ))}
@@ -287,33 +403,49 @@ function Lifecycle({ view, backend }: { view: BackendIncidentView; backend: Back
           <div key={record.id} className="border-b pb-3">
             <KeyValue items={[
               [record.reopened_at ? 'Previous closure' : 'Closed by', `${record.closed_by.name || record.closed_by.id} · ${bstDateTime(record.closed_at)}`],
-              ['Budget consumed', `${record.budget_consumed_failures} failures (${record.budget_consumed_percent}%)`],
+              ['Budget consumed', `${record.budget_consumed_failures} failures (${record.budget_consumed_percent.toFixed(2)}%)`],
               ['Recovery note', record.recovery_note],
             ]} />
           </div>
         ))}
-        {!view.verifications?.length && !view.closures?.length ? <p className="text-muted-foreground">No recovery records yet.</p> : null}
-        {incident.status === 'VERIFYING' && !canWrite ? <p className="text-muted-foreground">An SRE or platform engineer can record verification and closure.</p> : null}
+        {!view.verifications?.length && !view.closures?.length && !measurement ? <p className="text-muted-foreground">No recovery records yet.</p> : null}
+        {incident.status === 'VERIFYING' && !canWrite ? <p className="text-muted-foreground">An SRE or platform engineer can verify and close.</p> : null}
         {incident.status === 'VERIFYING' && canWrite && !latest?.recovered ? (
           <form className="grid max-w-lg gap-3" onSubmit={(event) => { event.preventDefault(); verify.mutate(new FormData(event.currentTarget)) }}>
-            <label className="grid gap-1">Did the user-visible indicator recover?
-              <select name="recovered" required defaultValue="" className="rounded-md border bg-card px-2 py-1.5">
-                <option value="" disabled>Select an outcome</option>
-                <option value="yes">Recovered</option>
-                <option value="no">Did not recover</option>
-              </select>
-            </label>
-            <label className="flex items-center gap-2"><input type="checkbox" name="cause_removed" /> Cause removed</label>
-            <label className="grid gap-1">Measured SLI after action (%) <Input name="sli" type="number" min="0" max="100" step="any" /></label>
-            <label className="grid gap-1">Verification evidence and reason <Textarea name="reason" required maxLength={2000} /></label>
-            <Button type="submit" disabled={verify.isPending} className="justify-self-start">Record verification</Button>
+            {measured ? (
+              <>
+                <p className="text-muted-foreground">The platform recomputes the user-visible indicator after the action, recording cause removed and symptom resolved separately.</p>
+                <label className="grid gap-1">Operator note (optional) <Textarea name="reason" maxLength={2000} /></label>
+                <Button type="submit" disabled={verify.isPending} className="justify-self-start">{verify.isPending ? 'Measuring…' : 'Measure recovery'}</Button>
+              </>
+            ) : (
+              <>
+                <label className="grid gap-1">Did the user-visible indicator recover?
+                  <select name="recovered" required defaultValue="" className="rounded-md border bg-card px-2 py-1.5">
+                    <option value="" disabled>Select an outcome</option>
+                    <option value="yes">Recovered</option>
+                    <option value="no">Did not recover</option>
+                  </select>
+                </label>
+                <label className="flex items-center gap-2"><input type="checkbox" name="cause_removed" /> Cause removed</label>
+                <label className="grid gap-1">Measured SLI after action (%) <Input name="sli" type="number" min="0" max="100" step="any" /></label>
+                <label className="grid gap-1">Verification evidence and reason <Textarea name="reason" required maxLength={2000} /></label>
+                <Button type="submit" disabled={verify.isPending} className="justify-self-start">Record verification</Button>
+              </>
+            )}
           </form>
         ) : null}
         {incident.status === 'VERIFYING' && canWrite && latest?.recovered ? (
           <form className="grid max-w-lg gap-3" onSubmit={(event) => { event.preventDefault(); close.mutate(new FormData(event.currentTarget)) }}>
             <label className="grid gap-1">Recovery note <Textarea name="note" required maxLength={2000} /></label>
-            <label className="grid gap-1">Budget consumed (failed requests) <Input name="failures" type="number" min="0" step="1" required /></label>
-            <label className="grid gap-1">Budget consumed (%) <Input name="budget" type="number" min="0" step="any" required /></label>
+            {measured ? (
+              <p className="text-muted-foreground">Budget consumed is computed by the platform from the user-visible indicator and recorded with the closure.</p>
+            ) : (
+              <>
+                <label className="grid gap-1">Budget consumed (failed requests) <Input name="failures" type="number" min="0" step="1" required /></label>
+                <label className="grid gap-1">Budget consumed (%) <Input name="budget" type="number" min="0" step="any" required /></label>
+              </>
+            )}
             <Button type="submit" disabled={close.isPending} className="justify-self-start">Close incident</Button>
           </form>
         ) : null}

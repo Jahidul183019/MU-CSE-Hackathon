@@ -6,6 +6,10 @@
 !/fixtures
 /fixtures/*
 !/fixtures/corrected
+!/fixtures/advanced
+/fixtures/advanced/*
+!/fixtures/advanced/scenario-Q.json
+!/fixtures/agentic
 .env
 .env.*
 backend/certs/*.crt

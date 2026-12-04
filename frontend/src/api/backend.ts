@@ -119,11 +119,98 @@ export interface VerificationInput {
   expected_version: number
 }
 
-export interface ClosureInput {
-  recovery_note: string
+// A detector incident is verified by the server: it recomputes the indicator after the
+// action. The note is the operator's comment only; nothing in it is trusted as a measurement.
+export interface MeasuredVerificationInput {
+  reason: string
+  expected_version: number
+}
+
+// The server's verification (verify.Result). Labelled "simulated": the post-action
+// telemetry comes from the world model, not a live cluster.
+export interface BackendVerificationResult {
+  label: string
+  cause_removed: boolean
+  symptom_resolved: boolean
+  recovered: boolean
+  pre_error_rate: number
+  post_error_rate: number
+  post_sli: number
+  post_burn: number
+  objective: number
+  mechanism_counter?: string
+  mechanism_before: number
+  mechanism_after: number
+  residual_errors: number
   budget_consumed_failures: number
   budget_consumed_percent: number
+  reason: string
+}
+
+// Budget fields left out: the server computes the consumption from the indicator.
+export interface ClosureInput {
+  recovery_note: string
+  budget_consumed_failures?: number
+  budget_consumed_percent?: number
   expected_version: number
+}
+
+export interface BackendGuardResult {
+  guard: string
+  verdict: string
+  reason: string
+  evidence?: Record<string, unknown>
+}
+
+export interface BackendPlanAction {
+  id: string
+  ladder_rank: number
+  ladder_level: string
+  target: string
+  repository?: string
+  path?: string
+  sets?: { field: string; from: string; to: string }[] | null
+  idempotency_class: string
+  reversible: boolean
+  reversibility: string
+  blast_radius: string
+  required_autonomy: string
+  expected_effect: string
+  recommended: boolean
+  reason: string
+  safety: { verdict: string; results: BackendGuardResult[] | null; blocker?: BackendGuardResult }
+}
+
+export interface BackendPlan {
+  id: string
+  incident_id: string
+  policy_version: number
+  actions: BackendPlanAction[] | null
+  recommended_action: string
+  outcome: string
+  blocker?: BackendGuardResult
+  ruled_out: string[] | null
+  checks: string[] | null
+  edited?: boolean
+  edit_note?: string
+}
+
+export interface BackendTwinPrediction {
+  label: string
+  action_id: string
+  ladder_level: string
+  predicted_error_rate: number
+  recovers: boolean
+  reverted_by?: string
+  revert_within_seconds?: number
+  flap_expected: boolean
+  note: string
+}
+
+export interface BackendPlanView {
+  plan: BackendPlan
+  source: string
+  twin: BackendTwinPrediction[] | null
 }
 
 export function incidentSummary(row: BackendIncident): IncidentSummary {

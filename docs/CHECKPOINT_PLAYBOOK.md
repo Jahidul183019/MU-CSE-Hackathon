@@ -52,11 +52,19 @@ _(M3's line uses the corrected reading: "…maxConnections 200 to 20, **and in t
 > injection, nothing happens because of it**, and the real cause is still found. [inject R] And these are five broken model outputs. Each one is rejected by a **named
 > guardrail**, and the budget stops the loop."
 >
-> **M1 (70 s):** [Plan tab] "The plan is ordered from least to most invasive. The safety checklist shows each guard. For A, the guards pass but the rollback needs
-> approval. [approve as Platform Engineer] It runs in the worker as a Git PR saga. [click Submit again] Same request twice: **replayed, one effect, two records**. [Verify] The
-> platform waited until the SLI actually recovered; only then can a human close it, and the budget used is recorded. [switch to F] Here a human made an EMERGENCY- change
-> 22 minutes ago, so the platform **refuses**, naming the person and the change age. [G] Here the GitOps controller self-heals that object, so we **refuse and escalate** with
-> the evidence of two controllers. [terminal: docker stop api-1] And I just killed one of our two API instances. The footer now says api-2, and everything still works."
+> **M1 (70 s):** [Incident → Attribution and remediation → Propose recovery plan] "This is the backend's ladder plan, ordered least to most invasive: retry, refresh,
+> circuit-break, roll back, escalate. Every step shows its idempotency class, reversibility, blast radius and the autonomy it needs, and [open Safety checklist] each guard's verdict.
+> The rollback is recommended but **held**: farhana changed that field 9 minutes ago. [switch to Platform Engineer → Approve roll back] [Run roll back (simulated)] The
+> rollback runs once, inside this API request, against our simulated cluster adapter, as a field-level set (200 back on maxConnections), recorded with before and after values.
+> [Replay same action] Same request, same idempotency key: **replayed, one effect, two records**. [Measure recovery] We don't type the outcome: the platform recomputes the
+> indicator, records **cause removed** (the overflow counter goes to 0) and **symptom resolved** (14.2% → 0%) separately, labelled simulated. Only then can a human close it,
+> and the platform computes the budget consumed: 4,260 failed requests. [switch to F] Here a human made an EMERGENCY- change 22 minutes ago, so the rollback is **proposed,
+> not executed**: it waits for approval, naming the person and the change age, and an automatic run is refused with RECENT_HUMAN_CHANGE. [G] Here the GitOps controller
+> self-heals that object, so we **refuse and escalate** with the evidence of two controllers. [terminal: docker stop api-1] And I just killed one of our two API instances.
+> The footer now says api-2, and everything still works."
+>
+> _Execution path, stated honestly if asked: remediation runs synchronously in the API handler through the `Remediation` port (simulated-cluster adapter, idempotent
+> declarative sets in Postgres). The worker-run Git PR saga (R11) is not built yet; the Git PR adapter only records a simulated field-level revert._
 >
 > **M4 (40 s):** [Gantt + board] "Planned versus actual: we're on plan for P0. Tonight: 72-hour SLOs with latency and per-merchant SLIs, four change sources, the Pre-Flight
 > Twin, and correction memory. Tests: [show `go test` summary] green. Commits from all four of us."
