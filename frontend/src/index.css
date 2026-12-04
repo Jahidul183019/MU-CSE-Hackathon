@@ -1,0 +1,237 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/inter";
+@import "@fontsource/hind-siliguri/bengali-500.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* Quiet violet surfaces and ink, with tea green for the Cha-Bagan brand. */
+@theme inline {
+  --font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-display: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Additional surfaces and inks */
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-subtle: var(--subtle);
+  --color-faint: var(--faint);
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
+
+  /* Reserved status palette (state only) */
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-serious: var(--serious);
+  --color-serious-soft: var(--serious-soft);
+  --color-critical: var(--critical);
+  --color-critical-soft: var(--critical-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+
+  /* Chart series (categorical slots 1-3, validated for CVD) */
+  --color-series-1: var(--series-1);
+  --color-series-2: var(--series-2);
+  --color-series-3: var(--series-3);
+  --color-chart-1: var(--series-1);
+  --color-chart-2: var(--series-2);
+  --color-chart-3: var(--series-3);
+  --color-chart-4: var(--muted-foreground);
+  --color-chart-5: var(--faint);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* Light: the default, bright and quiet */
+:root {
+  --radius: 0.5rem;
+
+  --background: #f7f6fa;
+  --surface: #ffffff;
+  --surface-raised: #f0ecf8;
+  --foreground: #211d35;
+  --subtle: #49435c;
+  --muted-foreground: #655e76;
+  --faint: #726b82;
+  --border: #dfdbe9;
+  --input: #d7d0e3;
+
+  --card: var(--surface);
+  --card-foreground: var(--foreground);
+  --popover: var(--surface);
+  --popover-foreground: var(--foreground);
+  --primary: #51408f;
+  --primary-foreground: #ffffff;
+  --secondary: #eeeaf8;
+  --secondary-foreground: #382c66;
+  --muted: #f0edf6;
+  --accent: #eee9fa;
+  --accent-foreground: #382766;
+  --destructive: #c8312c;
+  --ring: #684eb4;
+
+  --brand: #1f7a4d;
+  --brand-soft: #e5f3eb;
+
+  --good: #188554;
+  --good-soft: #e6f4ec;
+  --warning: #a35f00;
+  --warning-soft: #fcf1dd;
+  --serious: #c2541a;
+  --serious-soft: #fcebdf;
+  --critical: #c8312c;
+  --critical-soft: #fce8e7;
+  --info: #2b6cb0;
+  --info-soft: #e6eef8;
+
+  --series-1: #6549b1;
+  --series-2: #c35b23;
+  --series-3: #187d66;
+}
+
+/* Dark: night shift, indigo-tinted neutrals */
+.dark {
+  --background: #14111e;
+  --surface: #1d1929;
+  --surface-raised: #292239;
+  --foreground: #f6f3fc;
+  --subtle: #d8d0e8;
+  --muted-foreground: #b4aac9;
+  --faint: #a297ba;
+  --border: #3a324c;
+  --input: #49405e;
+
+  --card: var(--surface);
+  --card-foreground: var(--foreground);
+  --popover: var(--surface-raised);
+  --popover-foreground: var(--foreground);
+  --primary: #c7b5ff;
+  --primary-foreground: #24183f;
+  --secondary: #302647;
+  --secondary-foreground: #e5d9ff;
+  --muted: #292338;
+  --accent: #372b50;
+  --accent-foreground: #efe7ff;
+  --destructive: #e0504f;
+  --ring: #b89cff;
+
+  --brand: #4fae7c;
+  --brand-soft: #13261c;
+
+  --good: #3fbf72;
+  --good-soft: #10241a;
+  --warning: #f0b232;
+  --warning-soft: #2a2110;
+  --serious: #f18a59;
+  --serious-soft: #2c1a12;
+  --critical: #ec5a5a;
+  --critical-soft: #2d1416;
+  --info: #6aa5f0;
+  --info-soft: #131d2c;
+
+  --series-1: #b69af5;
+  --series-2: #f18a59;
+  --series-3: #59c7a5;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans antialiased;
+    font-feature-settings: "cv11" 1, "ss01" 1, "ss03" 1;
+  }
+  body {
+    @apply bg-background text-sm text-foreground;
+    min-height: 100dvh;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+@layer utilities {
+  /* Figures align in columns: every number on screen uses tabular digits */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--input) transparent;
+  }
+}
+
+/* Motion language: slow, natural movement taken from the garden itself. */
+@keyframes kenburns {
+  0% { transform: scale(1.02) translate3d(0, 0, 0); }
+  100% { transform: scale(1.12) translate3d(-1.5%, -1%, 0); }
+}
+@keyframes mist-drift {
+  0% { transform: translate3d(-8%, 0, 0); opacity: 0.55; }
+  50% { opacity: 0.8; }
+  100% { transform: translate3d(8%, -2%, 0); opacity: 0.55; }
+}
+@layer utilities {
+  .kenburns {
+    animation: kenburns 26s ease-in-out infinite alternate;
+    will-change: transform;
+  }
+  .mist {
+    background:
+      radial-gradient(60% 40% at 20% 70%, rgb(255 255 255 / 0.16), transparent 70%),
+      radial-gradient(50% 35% at 75% 40%, rgb(255 255 255 / 0.12), transparent 70%);
+    animation: mist-drift 18s ease-in-out infinite alternate;
+    pointer-events: none;
+  }
+  .lift {
+    transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s;
+  }
+  .lift:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 1px 3px #0404340f, 0 10px 28px -8px #04043429;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kenburns, .mist { animation: none; }
+  .lift:hover { transform: none; }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
