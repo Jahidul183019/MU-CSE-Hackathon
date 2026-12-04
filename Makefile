@@ -12,7 +12,7 @@ GO_RUN   := docker run --rm -v "$(CURDIR)/backend":/src -v "$(CURDIR)/fixtures":
             -e GOFLAGS=-buildvcs=false -e SSL_CERT_DIR=/etc/ssl/certs:/src/certs -w /src
 
 .DEFAULT_GOAL := help
-.PHONY: help up down restart logs ps seed demo-reset smoke failover-demo psql ai-eval ai-record test test-race test-integration test-ai-live lint lint-ci fmt clean
+.PHONY: help up down restart logs ps seed demo-reset smoke failover-demo chaos psql ai-eval ai-record test test-race test-integration test-ai-live lint lint-ci fmt clean
 
 help: ## List the commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[32m%-18s\033[0m %s\n", $$1, $$2}'
@@ -51,6 +51,9 @@ failover-demo: ## R17: stop api-1, show api-2 serving every request, bring api-1
 	   http://localhost:8080/api/incidents || true; done
 	$(COMPOSE) start api-1
 	@echo "api-1 restarted; nginx re-adds it once it is healthy"
+
+chaos: ## Chaos + concurrency drill: stop worker/api-1, fault the LLM, race executes; checks exactly-once in Postgres (writes docs/CHAOS_DRILL.md)
+	python3 scripts/chaos_drill.py --report
 
 psql: ## Open psql in the postgres container
 	$(COMPOSE) exec postgres psql -U chabagan -d chabagan

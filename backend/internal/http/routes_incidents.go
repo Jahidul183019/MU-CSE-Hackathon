@@ -50,6 +50,9 @@ func (s *server) listIncidents(w http.ResponseWriter, r *http.Request) {
 		Status:   domain.Status(strings.ToUpper(q.Get("status"))),
 		Severity: domain.Severity(strings.ToUpper(q.Get("severity"))),
 		Service:  q.Get("service"),
+		// Concurrency-lab incidents are hidden unless asked for (?drill=<run> or ?include_drill=true).
+		Drill:        q.Get("drill"),
+		IncludeDrill: q.Get("include_drill") == "true",
 	}
 	var err error
 	if f.Limit, err = intParam(q.Get("limit"), "limit"); err != nil {

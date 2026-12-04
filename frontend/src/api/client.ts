@@ -130,8 +130,10 @@ async function listIncidents() {
 
 const liveUsers = async () => (await request<{ items: BackendUser[] }>('GET', '/auth/users')).items
 const tokens = new Map<Role, { token: string; expires_at: string }>()
+export const forgetToken = (role: Role) => tokens.delete(role)
 
-async function signIn(role: Role) {
+/** A bearer token for the role's demo account (cached). Streamed routes use it with fetch directly. */
+export async function signIn(role: Role) {
   const cached = tokens.get(role)
   if (cached && Date.parse(cached.expires_at) - Date.now() > 30_000) return cached.token
   const user = (await liveUsers()).find((entry) => entry.role === backendRoles[role])

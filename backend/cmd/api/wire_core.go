@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"chabagan/internal/core/conclab"
 	httpapi "chabagan/internal/http"
 	"chabagan/internal/platform/bootstrap"
 )
@@ -21,6 +22,11 @@ func wireCore(app *bootstrap.App) httpapi.Deps {
 		Metrics:     app.Metrics,
 		// R13: the dead-man's switch reads the same heartbeat the readiness check does.
 		Platform: httpapi.PlatformDeps{Heartbeat: app.Store.LastHeartbeat},
+		// Concurrency lab: the driver's own pool counters.
+		Lab: httpapi.LabDeps{Pool: func() conclab.PoolStat {
+			st := app.Pool.Stat()
+			return conclab.PoolStat{Acquired: st.AcquiredConns(), Max: st.MaxConns(), Waits: st.EmptyAcquireCount()}
+		}},
 		Log:      app.Log,
 		Instance: cfg.Instance,
 		Version:  cfg.Version,
