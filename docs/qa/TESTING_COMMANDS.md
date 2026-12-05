@@ -34,6 +34,20 @@ Safety guards, one unit test per guard (Part II, Section 19):
 cd backend && go test -v ./test/core/safety/
 ```
 
+Section 19 replay tests on event history, the telemetry ports and evidence by query, and the three R13 alerts:
+
+```bash
+cd backend && FIXTURES_DIR=$PWD/../fixtures/corrected go test -v -run 'HistoryReplay' ./test/workflow/
+```
+
+```bash
+cd backend && go test -v -run 'TestQueryAdapterAnswersTheFourPorts|TestEvidenceByQuery' ./test/adapters/telemetry/ ./internal/http/
+```
+
+```bash
+cd backend && go test -v -run TestSelfAlertsFireAndClear ./test/core/
+```
+
 Error budget survives a restart (needs Postgres; `make test-integration` does not run this package):
 
 ```bash
