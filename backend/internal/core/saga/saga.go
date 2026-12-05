@@ -5,6 +5,7 @@ package saga
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -56,7 +57,8 @@ func Run(ctx context.Context, steps []Step, now func() time.Time) Result {
 	done := make([]Step, 0, len(steps))
 	for i, s := range steps {
 		note, err := s.Do(ctx)
-		if stop, ok := err.(ErrStop); ok {
+		var stop ErrStop
+		if errors.As(err, &stop) {
 			r.Log = append(r.Log, Entry{Step: s.Name, Phase: "do", Status: "ok", Note: nonEmpty(note, stop.Reason), At: now().UTC()})
 			for _, rest := range steps[i+1:] {
 				r.Log = append(r.Log, Entry{Step: rest.Name, Phase: "do", Status: "skipped", Note: "waits: " + stop.Reason, At: now().UTC()})

@@ -316,11 +316,7 @@ func strictDecode(body []byte, dst any) error {
 }
 
 func asTypeErr(err error, te **json.UnmarshalTypeError) bool {
-	t, ok := err.(*json.UnmarshalTypeError)
-	if ok {
-		*te = t
-	}
-	return ok
+	return errors.As(err, te)
 }
 
 func countOTLP(resources []json.RawMessage, scopeKey, itemKey string) (int, error) {

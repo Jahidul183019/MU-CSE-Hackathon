@@ -122,9 +122,7 @@ func New(cfg Config, log *slog.Logger) (*Client, error) {
 		return nil, errors.New("gemini: at least one key and one model are required")
 	}
 	u, err := url.Parse(cfg.BaseURL)
-	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" ||
-		!(u.Scheme == "https" && u.Host == "generativelanguage.googleapis.com" ||
-			u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")) {
+	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || !allowedEndpoint(u) {
 		return nil, errors.New("gemini: expected the Gemini API endpoint or a local test endpoint")
 	}
 	system, err := claude.SystemPrompt(domain.TaskLogFailureMode)
@@ -201,7 +199,7 @@ func (c *Client) lookup(ctx context.Context, key, model string) error {
 	if err != nil {
 		return &callError{Message: "network error", Timeout: errors.Is(err, context.DeadlineExceeded)}
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return errorFrom(resp)
 	}
@@ -292,7 +290,7 @@ func (c *Client) generate(ctx context.Context, key, model string, body []byte) (
 		}
 		return answer{}, &callError{Status: http.StatusBadGateway, Message: "UNAVAILABLE: network error"}
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return answer{}, errorFrom(resp)
 	}
@@ -471,4 +469,10 @@ func (c *Client) Status() map[string]any {
 		"resting": resting, "hedge_ms": c.cfg.Hedge.Milliseconds(), "timeout_ms": c.cfg.Timeout.Milliseconds(),
 		"prompt_version": claude.PromptVersion, "cache_entries": len(c.cache), "answers_by_model": wins, "stats": c.stats,
 	}
+}
+
+// allowedEndpoint accepts the real API host over TLS, or a local test server.
+func allowedEndpoint(u *url.URL) bool {
+	local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"
+	return (u.Scheme == "https" && u.Host == "generativelanguage.googleapis.com") || (u.Scheme == "http" && local)
 }

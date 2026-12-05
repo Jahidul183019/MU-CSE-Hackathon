@@ -6,7 +6,7 @@ package gitpr
 
 import (
 	"context"
-	"crypto/sha1"
+	"crypto/sha1" //nolint:gosec // G505: git object ids are SHA-1 by definition; used as ids, not for security
 	"encoding/hex"
 	"fmt"
 	"sync"
@@ -39,7 +39,7 @@ func New(now func() time.Time) *Host {
 }
 
 func sha(parts ...string) string {
-	x := sha1.New()
+	x := sha1.New() //nolint:gosec // G401: a git-style commit id, not a security use
 	for _, p := range parts {
 		x.Write([]byte(p))
 		x.Write([]byte{0})
@@ -210,11 +210,11 @@ func (f *failing) ClosePR(ctx context.Context, repo string, n int) error {
 }
 func (f *failing) CIStatus(ctx context.Context, repo string, n int) (string, error) {
 	if f.check("ci") != nil {
-		f.Host.mu.Lock()
-		if p, ok := f.Host.prs[n]; ok {
+		f.mu.Lock()
+		if p, ok := f.prs[n]; ok {
 			p.CI = "failed"
 		}
-		f.Host.mu.Unlock()
+		f.mu.Unlock()
 		return "failed", nil
 	}
 	return f.Host.CIStatus(ctx, repo, n)
