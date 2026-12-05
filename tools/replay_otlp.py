@@ -7,6 +7,9 @@
     python tools/replay_otlp.py I --split               # R7 fault: spans of one trace go to two
                                                         # Collector replicas (see stack/faults/)
     python tools/replay_otlp.py --variant http2         # a Part II variant file
+    python tools/replay_otlp.py I --metrics             # also the 72 h counters as OTLP metrics
+    python tools/replay_otlp.py I --metrics --endpoint http://localhost:8080/api/ingest/otlp/collector-i --token local-otlp-dev-token
+                                                        # no Collector: post straight to the platform's receiver
 
 Uses only the standard library (OTLP/HTTP with JSON encoding).
 """
@@ -29,8 +32,14 @@ def shift(obj, delta_ns: int):
     return obj
 
 
+TOKEN = ""
+
+
 def post(url: str, body: dict) -> int:
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
+    headers = {"Content-Type": "application/json"}
+    if TOKEN:
+        headers["X-OTLP-Token"] = TOKEN
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
     with urllib.request.urlopen(req, timeout=10) as r:
         return r.status
 
@@ -54,7 +63,32 @@ def split_traces(traces: dict) -> tuple[dict, dict]:
     return a, b
 
 
+def metrics_batches(doc: dict, delta_ns: int, per: int = 4) -> list[dict]:
+    """The fixture's 1-minute counters as OTLP/JSON metrics (sums, or gauges), a few series per export."""
+    from datetime import datetime
+    start_ns = int(datetime.fromisoformat(doc["window"]["start"]).timestamp()) * 10**9 + delta_ns
+    step_ns = int(doc["window"].get("step_seconds", 60)) * 10**9
+    out, metrics = [], []
+    for c in doc.get("counters", []):
+        attrs = [{"key": k, "value": {"stringValue": v}} for k, v in c.get("labels", {}).items()]
+        pts = [{"attributes": attrs, "timeUnixNano": str(start_ns + i * step_ns), "asDouble": v}
+               for i, v in enumerate(c.get("values", [])) if v is not None]  # a missed scrape sends nothing
+        m = {"name": c["name"]}
+        if c.get("type") == "gauge":
+            m["gauge"] = {"dataPoints": pts}
+        else:
+            m["sum"] = {"dataPoints": pts, "aggregationTemporality": 2, "isMonotonic": True}
+        metrics.append(m)
+        if len(metrics) == per:
+            out.append(metrics)
+            metrics = []
+    if metrics:
+        out.append(metrics)
+    return [{"resourceMetrics": [{"resource": {"attributes": []}, "scopeMetrics": [{"scope": {"name": "replay_otlp"}, "metrics": ms}]}]} for ms in out]
+
+
 def main() -> None:
+    global TOKEN
     ap = argparse.ArgumentParser()
     ap.add_argument("scenario", nargs="?", help="I..Q")
     ap.add_argument("--variant", help="name of a file in fixtures/advanced/variants/ (without .json)")
@@ -62,12 +96,16 @@ def main() -> None:
     ap.add_argument("--endpoint-b", default="http://localhost:14318")
     ap.add_argument("--endpoint", default="http://localhost:4318")
     ap.add_argument("--shift-to-now", action="store_true")
+    ap.add_argument("--metrics", action="store_true", help="also send the counters as OTLP metrics")
+    ap.add_argument("--token", default="", help="X-OTLP-Token, when --endpoint is the platform's receiver itself")
     a = ap.parse_args()
+    TOKEN = a.token
     if not (a.scenario or a.variant):
         ap.error("give a scenario (I..Q) or --variant NAME")
     path = FIXTURES / "variants" / f"{a.variant}.json" if a.variant else FIXTURES / f"scenario-{a.scenario}.json"
     doc = json.loads(path.read_text(encoding="utf-8"))
     traces, logs = doc["otlp"]["traces"], doc["otlp"]["logs"]
+    delta = 0
     if a.shift_to_now:
         from datetime import datetime
         end_ns = int(datetime.fromisoformat(doc["window"]["end"]).timestamp() * 1e9)
@@ -80,6 +118,9 @@ def main() -> None:
         print("traces:", post(a.endpoint + "/v1/traces", traces))
     if logs.get("resourceLogs"):
         print("logs:", post(a.endpoint + "/v1/logs", logs))
+    if a.metrics:
+        codes = [post(a.endpoint + "/v1/metrics", b) for b in metrics_batches(doc, delta)]
+        print(f"metrics: {len(codes)} exports, status {sorted(set(codes))}")
 
 
 if __name__ == "__main__":

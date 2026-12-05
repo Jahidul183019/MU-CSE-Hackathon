@@ -22,5 +22,6 @@ func wireIngest(app *bootstrap.App, d *httpapi.AdvancedDeps) {
 		store = postgres.NewIngestStore(app.Pool)
 	}
 	d.Live = &ingest.Source{Store: store}
+	d.OTLPToken = os.Getenv("OTLP_INGEST_TOKEN") // R7: the Collector's otlphttp exporter sends it as X-OTLP-Token
 	app.Log.Info("live ingest enabled", "store", map[bool]string{true: "postgres", false: "memory"}[app.Pool != nil])
 }

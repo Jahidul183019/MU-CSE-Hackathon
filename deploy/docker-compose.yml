@@ -46,6 +46,7 @@ x-backend-env: &backend-env
   LLM_TIMEOUT_S: ${LLM_TIMEOUT_S:-15}                     # per attempt
   LLM_BUDGET_S: ${LLM_BUDGET_S:-20}                       # whole live attempt incl. one repair; under the 30s handler timeout
   DEMO_MODE: ${DEMO_MODE:-false}                          # true = recorded answers, then rules; no network
+  OTLP_INGEST_TOKEN: ${OTLP_INGEST_TOKEN:-local-otlp-dev-token}  # R7: the Collector's exporter sends it as X-OTLP-Token
 
 services:
   postgres:
@@ -131,6 +132,24 @@ services:
     restart: unless-stopped
 
   # On demand: make demo-reset (wipe, migrate, seed) or make seed.
+  # R7: a real OpenTelemetry Collector (deploy/otel/collector.yaml). Opt-in:
+  #   docker compose ... --profile otel up -d otel-collector
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.111.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./otel/collector.yaml:/etc/otelcol/config.yaml:ro
+    environment:
+      OTLP_INGEST_TOKEN: ${OTLP_INGEST_TOKEN:-local-otlp-dev-token}
+      OTLP_DATASET: ${OTLP_DATASET:-collector-live}
+      OTEL_SAMPLE_PERCENT: ${OTEL_SAMPLE_PERCENT:-100}
+    ports:
+      - "127.0.0.1:4317:4317"   # OTLP gRPC
+      - "127.0.0.1:4318:4318"   # OTLP HTTP
+    depends_on: [nginx]
+    restart: unless-stopped
+    profiles: ["otel"]
+
   seed:
     <<: *backend
     command: ["/app/seed"]

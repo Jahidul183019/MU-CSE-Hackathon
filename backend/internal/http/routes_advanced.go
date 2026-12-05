@@ -33,6 +33,8 @@ type AdvancedDeps struct {
 	LoadErr   error
 	// Live is the ingest source: pushed datasets analysed as "live:<id>" (routes_ingest.go).
 	Live *ingest.Source
+	// OTLPToken enables the R7 OTLP/HTTP receiver for a real Collector (routes_otlp.go); empty = off.
+	OTLPToken string
 	// Git is where R11 revert PRs are opened (simulated gitpr adapter).
 	Git ports.GitHost
 	// FailingGit returns a host that fails once at the named step (demo of compensation).
