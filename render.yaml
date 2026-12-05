@@ -83,3 +83,5 @@ services:
         sync: false                  # set the Anthropic API key in the dashboard; never commit it
       - key: GEMINI_API_KEYS
         sync: false                  # comma-separated Gemini keys (deploy/render/set-env.sh); never commit them
+      - key: OTLP_INGEST_TOKEN
+        sync: false                  # R7 Collector receiver token (set-env.sh --otlp-only, from .env OTLP_INGEST_TOKEN_RENDER); unset = receiver off
