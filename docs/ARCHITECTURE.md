@@ -65,6 +65,62 @@ flowchart TB
   CORE --> PORTS
 ```
 
+### 9.1 C4 diagrams (statement §19), as built on 5 Dec
+
+These two diagrams show what runs today. The diagram above is the planned shape. Where the two differ, these are correct: there are no live Prometheus, Loki or Tempo adapters and no OpenTelemetry Collector in the running system (R7 is not built).
+
+**Context (level 1).**
+
+```mermaid
+C4Context
+  title CHA-BAGAN OPS AI: system context
+  Person(sre, "SRE on call", "Watches burn, confirms or corrects attributions, approves plans")
+  Person(plat, "Platform engineer", "Owns the mesh and GitOps; approves and merges reverts")
+  Person(owner, "Service owner", "Reviews attributions that name their service; reopens")
+  Person(mgr, "Engineering manager", "Reads remaining error budget")
+  System(ops, "CHA-BAGAN OPS AI", "Observe, attribute, decide, remediate, verify, learn; bounded AI agent under human control")
+  System_Ext(fix, "Organiser fixtures", "Scenarios A-R: requests, counters, OTLP traces and logs, change events")
+  System_Ext(push, "Telemetry senders", "Postman, an exporter or tools/send_live.py pushing live data")
+  System_Ext(llm, "LLM APIs", "Anthropic Claude Haiku; Google Gemini (optional, raced)")
+  System_Ext(git, "Git host and cluster", "Simulated in this build: gitpr and simcluster adapters")
+  Rel(sre, ops, "Uses", "browser")
+  Rel(plat, ops, "Uses", "browser")
+  Rel(owner, ops, "Uses", "browser")
+  Rel(mgr, ops, "Uses", "browser")
+  Rel(ops, fix, "Replays")
+  Rel(push, ops, "Pushes metrics, traces, logs, changes", "HTTPS JSON")
+  Rel(ops, llm, "Reads proxy logs, drafts reviews", "HTTPS")
+  Rel(ops, git, "Opens field-level revert PRs, applies actions", "simulated")
+```
+
+**Containers (level 2).**
+
+```mermaid
+C4Container
+  title CHA-BAGAN OPS AI: containers
+  Person(user, "Operator", "SRE, platform engineer, service owner or manager (demo roles)")
+  System_Ext(llm, "LLM APIs", "Claude Haiku, Gemini")
+  System_Ext(push, "Telemetry senders", "Postman, exporter, send_live.py")
+  System_Boundary(b, "CHA-BAGAN OPS AI") {
+    Container(web, "Web console", "React, Vite, TypeScript", "Incidents, scenario lab, advanced analysis, live data, SLO and policy, audit log, platform health")
+    Container(lb, "Load balancer", "nginx 1.27", "Serves the console; balances /api over two API instances; passive health checks")
+    Container(api1, "API instance 1", "Go, chi", "IncidentCommand port: workflow, detect, attribution, safety chain, agent, ingest")
+    Container(api2, "API instance 2", "Go, chi", "Same binary; any instance serves any request")
+    Container(worker, "Worker", "Go", "Outbox dispatcher, heartbeat, leader-elected scheduler")
+    ContainerDb(db, "Shared store", "PostgreSQL 16", "Incidents, append-only history, idempotency keys, outbox, leases, SLO configs, live datasets")
+  }
+  Rel(user, lb, "HTTPS")
+  Rel(lb, web, "Static files")
+  Rel(lb, api1, "/api")
+  Rel(lb, api2, "/api")
+  Rel(push, lb, "POST /api/ingest/...")
+  Rel(api1, db, "SQL, one transaction per state change")
+  Rel(api2, db, "SQL")
+  Rel(worker, db, "Claims outbox rows with SKIP LOCKED; leases")
+  Rel(api1, llm, "Reasoning port: hedged, guarded, falls back to rules")
+  Rel(api2, llm, "Reasoning port")
+```
+
 ## 10. Mandatory patterns → where they live
 | Pattern | Go package |
 |---|---|
