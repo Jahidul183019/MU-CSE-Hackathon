@@ -101,7 +101,7 @@ Seeded demo accounts, as the statement allows (§2, production identity is out o
 | 7. Verify and close | Verification → Closure | Closure refused until the indicator has recovered; the closure records the error budget consumed |
 | 8. Part II | **Advanced analysis**, **Live data** | Scenarios I–Q on 72 h counters; upload real-format telemetry and compare it with the seed prediction (MATCH 17/17); LLM cross-check |
 | 9. Safety | Kill switch, autonomy level | The same action held at L2 and executed at L3; the kill switch stops an approved action |
-| 10. Self-observation | **Platform health** | The platform's own SLO, dead-man's switch and the three alerts (`GET /api/platform/slo`) |
+| 10. Self-observation | **Platform health** | The platform's own SLO, dead-man's switch and the four alerts (`GET /api/platform/slo`) |
 
 ---
 
@@ -158,7 +158,7 @@ browser ──► nginx :8080 ──┬──► api-1 ──┐
 | Lifecycle (State) and history | `core/lifecycle`, `core/incident`; history is append-only and the state can be rebuilt from it (`incident/projection.go`) |
 | Revert saga (R11) | `core/saga` with the simulated Git host `adapters/remediation/gitpr` |
 | Bounded agent and guardrails (R15, R16) | `core/agent`, `core/incident/fixture_agent.go` |
-| Self-observation (R13) | `core/selfobs`: own SLO, dead-man's switch, three alerts (`platform_burn`, `worker_stall`, `selfheal_revert`) |
+| Self-observation (R13) | `core/selfobs`: own SLO, dead-man's switch, four alerts (`indicator_burn`, `platform_burn`, `worker_stall`, `selfheal_revert`); `adapters/tracing`: own OTLP traces (a span per request, stage, tool call and LLM call), opt-in with `OTEL_EXPORTER_OTLP_ENDPOINT` |
 | Adapters | `adapters/reasoning/{claude,gemini,hedge,recorded,rules,fault,swap}`, `adapters/store/{postgres,memory}`, `adapters/remediation/{simcluster,gitpr}`, `adapters/telemetry/{fixture,query,otlpfixture,ingest}` |
 
 More detail:
@@ -189,7 +189,7 @@ More detail:
 
 Scenarios Q (prompt injection) and R (faulty model output from `fixtures/agentic/llm-faults.json`) exercise these guardrails.
 
-**Observed limitation:** when every AI adapter is unavailable, the log reading returns `AI_UNAVAILABLE` with the input preserved. The incident stays `DETECTED` for an operator to move it to review; it is not moved automatically. Measured accuracy and latency are in [`docs/AI_EVAL.md`](docs/AI_EVAL.md).
+**Observed limitation:** when every AI adapter is unavailable, the log reading returns `AI_UNAVAILABLE` with the input preserved, and an attribution request moves the incident to `NEEDS_REVIEW` (manual review) with the reason recorded. A read-only preview leaves it unchanged. Measured accuracy and latency are in [`docs/AI_EVAL.md`](docs/AI_EVAL.md).
 
 ---
 
@@ -200,9 +200,9 @@ Scenarios Q (prompt injection) and R (faulty model output from `fixtures/agentic
 | R1–R6 (Part I) and scenarios A–H | Implemented | `backend/test/workflow`, `scripts/acceptance_cp2.py` (51/51), `scripts/smoke_test.py` (28/28), Playwright (13/13) |
 | Section 13 additional checks | Implemented | `backend/test/workflow/part1_checks_test.go`, `backend/test/persistence/restart_test.go` |
 | R8 Observe, R10 Attribute, R11 Saga, R12 Verify | Implemented | `backend/test/advanced`, `test/core/{advanced,saga}`; matrix in [`backend/test/README.md`](backend/test/README.md) |
-| R13 Self-observation | Partly | Own SLO, metrics, logs, dead-man's switch and the three §14B alerts with firing and clearing transitions. **No own traces** |
+| R13 Self-observation | Mostly | Own SLO, metrics, logs, dead-man's switch and the four §14B alerts with firing and clearing transitions. Own traces over OTLP/HTTP: a span per API request, per stage (collect, observe, correlate, attribute, decide, approval, remediate, verify, learn), per tool call and per LLM call, opt-in with `OTEL_EXPORTER_OTLP_ENDPOINT`. Not yet: a labelled degraded mode for a telemetry backend outage (needs R7/R9) |
 | R14 Learn | Implemented | Calibration, post-incident review, reused operator corrections |
-| R15 Agent, R16 Guardrails | Implemented | Autonomy L0–L3, kill switch, recorded trajectories; scenarios Q and R |
+| R15 Agent, R16 Guardrails | Implemented | Autonomy L0–L3, kill switch, recorded trajectories; an approval request that times out escalates and never auto-approves (`APPROVAL_TIMEOUT`, default 10m); scenarios Q and R |
 | R17 Two instances behind a load balancer | Implemented | `make failover-demo`, `make chaos` ([`docs/CHAOS_DRILL.md`](docs/CHAOS_DRILL.md)) |
 | R7 OpenTelemetry Collector | **Not built** | Telemetry is read from fixtures and the live-data ingest API |
 | R9 Evidence by query | Partly | `GET /api/advanced/scenarios/{id}/query?lang=promql\|logql\|traceql\|changes&q=...` answers PromQL, LogQL and TraceQL subsets through the four telemetry ports (`adapters/telemetry/query`) over seed and live datasets. No live Prometheus, Loki or Tempo backend |
@@ -268,7 +268,8 @@ CI (`.github/workflows/`) runs tests, Compose, gitleaks, golangci-lint and govul
 
 - **R7 is not built.** There is no OpenTelemetry Collector pipeline. Telemetry comes from the organiser fixtures and the live-data ingest API.
 - **R9 queries run on the platform's own adapter,** not against live Prometheus, Loki or Tempo: the `query` adapter answers PromQL, LogQL and TraceQL subsets over the seed and live datasets.
-- **The platform emits no traces of its own (R13).** It emits metrics, logs, its own SLO and three alerts. Alerts are evaluated when the SLO report or `/metrics` is read, and each API instance keeps its own transition log in memory. The burn alert watches the platform's own API availability.
+- **Own traces (R13) are opt-in and API-only.** Set `OTEL_EXPORTER_OTLP_ENDPOINT` (for example `http://localhost:4318`, the Collector in `stack/`) and the API exports a span per request, stage, tool call and LLM call. The exporter is a small standard-library OTLP/HTTP JSON client (no OpenTelemetry SDK dependency); it drops spans rather than block a request when the Collector is down. The worker does not emit traces, and spans are not yet linked from the audit history.
+- **R13 alerts** are evaluated when the SLO report or `/metrics` is read, and each API instance keeps its own transition log in memory. `platform_burn` watches the platform's own API availability; `indicator_burn` watches the monitored services' indicator as recorded at detection.
 - **Remediation is simulated.** It runs against a simulated cluster and a simulated Git host. Nothing touches a real cluster or repository, as the statement asks (§3).
 - **The restart test restarts the Go services in-process,** not the Docker containers. It needs `TEST_DATABASE_URL`.
 - **SLO history:** only the latest SLO configuration is stored as a row. Earlier settings are recoverable from each incident's history.

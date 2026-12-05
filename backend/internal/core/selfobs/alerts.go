@@ -2,14 +2,19 @@ package selfobs
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
 
 // The three alerts of statement §14B that R13 requires, each with a condition, an
 // observation window, a recovery condition and evidence of firing and clearing (a
-// transition log). Pure core: the HTTP adapter feeds it signals on every evaluation.
+// transition log), plus the platform's own burn alert. Pure core: the HTTP adapter
+// feeds it signals on every evaluation.
 //
+//	indicator_burn  §14B alert 1: a monitored service's user-visible indicator crosses the
+//	                page burn threshold (a firing tier of the multi-window ladder) on an
+//	                open incident, until recovery is verified or the incident is resolved
 //	platform_burn   the platform's own availability burns its error budget at or above the
 //	                page threshold (14.4x) over the last 5 minutes
 //	worker_stall    the worker heartbeat is stale or missing, or the oldest queued action
@@ -19,6 +24,7 @@ import (
 
 // Alert names.
 const (
+	AlertIndicatorBurn  = "indicator_burn"
 	AlertBurn           = "platform_burn"
 	AlertWorkerStall    = "worker_stall"
 	AlertSelfHealRevert = "selfheal_revert"
@@ -41,6 +47,8 @@ type Signals struct {
 	DeadManReason          string
 	OutboxOldestSec        float64
 	OutboxMaxSec           float64
+	// Indicator is the monitored services' burn (nil: no incident source in this process).
+	Indicator *IndicatorSignal
 }
 
 // Transition is evidence of one alert firing or clearing.
@@ -80,6 +88,11 @@ type Alerter struct {
 func NewAlerter() *Alerter {
 	a := &Alerter{state: map[string]*AlertState{}}
 	for _, s := range []AlertState{
+		{Name: AlertIndicatorBurn,
+			Condition: fmt.Sprintf("an open incident's user-visible indicator (edge SLI, exclusions applied) crosses a page tier of the multi-window burn ladder (tier 1: %.1fx over 1h and 5m together)", PageBurn),
+			Window:    "the ladder's long and short windows together: 1h/5m, 6h/30m, 1d/2h, 3d/6h",
+			Recovery:  "no open incident still burning: recovery verified on the indicator, or the incident resolved",
+			PromRule:  `max(chabagan_alert_firing{alert="indicator_burn"}) == 1`},
 		{Name: AlertBurn,
 			Condition: fmt.Sprintf("burn rate of the platform's own availability SLI >= %.1fx (error ratio / (1 - objective))", PageBurn),
 			Window:    burnWindow.String(),
@@ -151,8 +164,23 @@ func (a *Alerter) Evaluate(now time.Time, s Signals) []AlertState {
 	}
 	a.set(AlertSelfHealRevert, now, len(recent) > 0, revReason)
 
-	out := make([]AlertState, 0, 3)
-	for _, n := range []string{AlertBurn, AlertWorkerStall, AlertSelfHealRevert} {
+	switch ind := s.Indicator; {
+	case ind == nil:
+		a.set(AlertIndicatorBurn, now, false, "no incident source in this process")
+	case ind.Err != "":
+		a.state[AlertIndicatorBurn].Reason = "incident store unreadable, state kept: " + ind.Err // no transition on missing data
+	case len(ind.Burning) > 0:
+		shown := ind.Burning
+		if len(shown) > 5 {
+			shown = shown[:5]
+		}
+		a.set(AlertIndicatorBurn, now, true, fmt.Sprintf("%d open incident(s) above the page burn threshold: %s", len(ind.Burning), strings.Join(shown, "; ")))
+	default:
+		a.set(AlertIndicatorBurn, now, false, "no open incident's indicator is above the page burn threshold")
+	}
+
+	out := make([]AlertState, 0, 4)
+	for _, n := range []string{AlertIndicatorBurn, AlertBurn, AlertWorkerStall, AlertSelfHealRevert} {
 		st := *a.state[n]
 		st.Transitions = append([]Transition{}, st.Transitions...)
 		out = append(out, st)

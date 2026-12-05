@@ -63,6 +63,7 @@ type Workflow struct {
 	Control     Control
 	Seed        int64
 	Now         func() time.Time
+	Tracer      ports.Tracer // R13: a span per stage; nil = no tracing
 }
 
 func (w *Workflow) now() time.Time {
@@ -95,7 +96,9 @@ type Observation struct {
 }
 
 // Observe computes both indicator paths and the blast radius on stored data.
-func (w *Workflow) Observe(ctx context.Context, scenario string) (Observation, detect.Scenario, evidence.Bundle, detect.SloConfig, error) {
+func (w *Workflow) Observe(ctx context.Context, scenario string) (_ Observation, _ detect.Scenario, _ evidence.Bundle, _ detect.SloConfig, err error) {
+	ctx, done := w.stage(ctx, "observe", ports.Attr{Key: "chabagan.scenario", Value: scenario})
+	defer done(&err)
 	sc, ok := w.Scenarios.Get(scenario)
 	if !ok {
 		return Observation{}, sc, evidence.Bundle{}, detect.SloConfig{}, domain.ErrNotFound("scenario", scenario)
@@ -116,7 +119,9 @@ func (w *Workflow) Observe(ctx context.Context, scenario string) (Observation, d
 // Inject replays a scenario as an injected fault and runs detection on it. Loading is
 // not detecting: an incident is declared only when a tier pages or the blast radius is
 // a measured, scoped degradation (one pod, the canary).
-func (w *Workflow) Inject(ctx context.Context, actor domain.Actor, scenario string) (map[string]any, *domain.Incident, error) {
+func (w *Workflow) Inject(ctx context.Context, actor domain.Actor, scenario string) (_ map[string]any, _ *domain.Incident, err error) {
+	ctx, done := w.stage(ctx, "collect", ports.Attr{Key: "chabagan.scenario", Value: scenario})
+	defer done(&err)
 	if err := domain.Authorize(actor, domain.PermScenarioInject); err != nil {
 		return nil, nil, err
 	}
@@ -243,7 +248,9 @@ type AttributeCmd struct {
 }
 
 // Attribute runs the AI log reading, corroborates it, and records the human decision.
-func (w *Workflow) Attribute(ctx context.Context, cmd AttributeCmd) (domain.Incident, map[string]any, error) {
+func (w *Workflow) Attribute(ctx context.Context, cmd AttributeCmd) (_ domain.Incident, _ map[string]any, err error) {
+	ctx, done := w.stage(ctx, "attribute", incidentAttr(cmd.IncidentID))
+	defer done(&err)
 	l, err := w.load(ctx, cmd.IncidentID, cmd.Version, cmd.Actor, domain.PermAttributionReview, true)
 	if err != nil {
 		return l.inc, nil, err
@@ -272,12 +279,19 @@ func (w *Workflow) Attribute(ctx context.Context, cmd AttributeCmd) (domain.Inci
 		return l.inc, nil, domain.ErrValidation("decision", "preview, confirm, correct, or reject the candidate")
 	}
 	if w.Logs == nil {
-		return l.inc, nil, &domain.Error{Code: domain.CodeAIUnavailable, Message: "the log analyzer is unavailable",
+		aiErr := &domain.Error{Code: domain.CodeAIUnavailable, Message: "the log analyzer is unavailable",
 			Detail: "the observations are preserved; review manually"}
+		if cmd.Decision == "preview" {
+			return l.inc, nil, aiErr
+		}
+		return l.inc, nil, w.reviewOnAIOutage(ctx, l, intermediate, cmd.Actor, aiErr)
 	}
 	reading, err := w.Logs.ReadLogs(ctx, string(l.inc.ID), l.bundle.Logs)
 	if err != nil {
-		return l.inc, nil, err
+		if cmd.Decision == "preview" { // a preview never changes the incident
+			return l.inc, nil, err
+		}
+		return l.inc, nil, w.reviewOnAIOutage(ctx, l, intermediate, cmd.Actor, err)
 	}
 	res := attribution.Attribute(l.bundle, *reading)
 	if cmd.Decision == "preview" {
@@ -497,7 +511,9 @@ func blockerData(plan remediation.Plan, b *domain.GuardResult) map[string]any {
 }
 
 // ProposePlan builds the ladder plan and lets the safety chain decide where it goes.
-func (w *Workflow) ProposePlan(ctx context.Context, cmd PlanCmd) (domain.Incident, map[string]any, error) {
+func (w *Workflow) ProposePlan(ctx context.Context, cmd PlanCmd) (_ domain.Incident, _ map[string]any, err error) {
+	ctx, done := w.stage(ctx, "decide", incidentAttr(cmd.IncidentID))
+	defer done(&err)
 	l, err := w.load(ctx, cmd.IncidentID, cmd.Version, cmd.Actor, domain.PermPlanPropose, false)
 	if err != nil {
 		return l.inc, nil, err
@@ -595,7 +611,9 @@ func resolveAction(plan remediation.Plan, id string) (remediation.Action, bool) 
 }
 
 // DecidePlan records the approval, rejection or edit of the exact action.
-func (w *Workflow) DecidePlan(ctx context.Context, cmd DecideCmd) (domain.Incident, map[string]any, error) {
+func (w *Workflow) DecidePlan(ctx context.Context, cmd DecideCmd) (_ domain.Incident, _ map[string]any, err error) {
+	ctx, done := w.stage(ctx, "approval", incidentAttr(cmd.IncidentID), ports.Attr{Key: "chabagan.decision", Value: cmd.Decision})
+	defer done(&err)
 	l, err := w.load(ctx, cmd.IncidentID, cmd.Version, cmd.Actor, domain.PermApprove, true)
 	if err != nil {
 		return l.inc, nil, err
@@ -694,7 +712,9 @@ func (w *Workflow) refuse(ctx context.Context, l loaded, actor domain.Actor, e *
 // Execute applies an approved (or L3-safe) action through the Remediation port. The
 // validation order is the statement's: fields, identifiers, idempotency, authorisation
 // and approval, then state preconditions.
-func (w *Workflow) Execute(ctx context.Context, cmd ExecuteCmd) (domain.Incident, map[string]any, error) {
+func (w *Workflow) Execute(ctx context.Context, cmd ExecuteCmd) (_ domain.Incident, _ map[string]any, err error) {
+	ctx, done := w.stage(ctx, "remediate", incidentAttr(cmd.IncidentID), ports.Attr{Key: "chabagan.action_id", Value: cmd.ActionID})
+	defer done(&err)
 	if strings.TrimSpace(cmd.IdempotencyKey) == "" {
 		return domain.Incident{}, nil, domain.ErrValidation("Idempotency-Key", "required for action execution")
 	}
@@ -817,7 +837,9 @@ type VerifyCmd struct {
 // Verify measures the post-action indicator and records the verification. A failed
 // verification returns the incident to planning; a remediation that already failed
 // escalates instead of looping.
-func (w *Workflow) Verify(ctx context.Context, cmd VerifyCmd) (domain.Incident, verify.Result, error) {
+func (w *Workflow) Verify(ctx context.Context, cmd VerifyCmd) (_ domain.Incident, _ verify.Result, err error) {
+	ctx, done := w.stage(ctx, "verify", incidentAttr(cmd.IncidentID))
+	defer done(&err)
 	l, err := w.load(ctx, cmd.IncidentID, cmd.Version, cmd.Actor, domain.PermVerify, false)
 	if err != nil {
 		return l.inc, verify.Result{}, err
@@ -969,7 +991,9 @@ func (w *Workflow) BlastRadius(ctx context.Context, id domain.IncidentID) (Obser
 }
 
 // Review drafts the post-incident review from the event stream.
-func (w *Workflow) Review(ctx context.Context, id domain.IncidentID) (learn.Review, error) {
+func (w *Workflow) Review(ctx context.Context, id domain.IncidentID) (_ learn.Review, err error) {
+	ctx, done := w.stage(ctx, "learn", incidentAttr(id), ports.Attr{Key: "chabagan.learn", Value: "review"})
+	defer done(&err)
 	view, err := w.Incidents.Get(ctx, id)
 	if err != nil {
 		return learn.Review{}, err
@@ -993,7 +1017,9 @@ var Expectations = map[string]learn.Expectation{
 
 // Calibrate runs the attribution on every loaded scenario with the deterministic reader
 // and scores it (R14). Labelled "measured" with the config version and seed.
-func (w *Workflow) Calibrate(ctx context.Context) (learn.Calibration, error) {
+func (w *Workflow) Calibrate(ctx context.Context) (_ learn.Calibration, err error) {
+	ctx, done := w.stage(ctx, "learn", ports.Attr{Key: "chabagan.learn", Value: "calibration"})
+	defer done(&err)
 	reader := w.Calibrator
 	if reader == nil {
 		reader = w.Logs
@@ -1043,7 +1069,9 @@ func (w *Workflow) Calibrate(ctx context.Context) (learn.Calibration, error) {
 }
 
 // EvidenceRecords finds a raw evidence record by ID across the loaded scenarios.
-func (w *Workflow) EvidenceRecords(ctx context.Context, id string) ([]evidence.Record, error) {
+func (w *Workflow) EvidenceRecords(ctx context.Context, id string) (_ []evidence.Record, err error) {
+	ctx, done := w.stage(ctx, "correlate", ports.Attr{Key: "chabagan.evidence_id", Value: id})
+	defer done(&err)
 	var out []evidence.Record
 	for _, sc := range w.Scenarios.All() {
 		if b, ok := w.Evidence.Bundle(ctx, sc.ID); ok {

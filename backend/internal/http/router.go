@@ -62,11 +62,13 @@ type server struct {
 	Deps
 	limiter *limiter
 	alerts  *selfobs.Alerter // R13 §14B alerts, evaluated with the platform's own SLO
+	// indicator caches the monitored indicator's burn for the indicator_burn alert.
+	indicator *indicatorCache
 }
 
 // NewRouter builds the HTTP handler.
 func NewRouter(d Deps) http.Handler {
-	s := &server{Deps: d, limiter: newLimiter(d.Limits.MutatingPerSecond, d.Limits.Burst), alerts: selfobs.NewAlerter()}
+	s := &server{Deps: d, limiter: newLimiter(d.Limits.MutatingPerSecond, d.Limits.Burst), alerts: selfobs.NewAlerter(), indicator: &indicatorCache{}}
 
 	r := chi.NewRouter()
 	r.Use(s.cors, s.requestMeta, s.recoverer, s.observe)

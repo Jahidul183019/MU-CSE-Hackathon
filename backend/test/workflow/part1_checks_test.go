@@ -338,20 +338,52 @@ func TestControlledAIFailureKeepsObservationsAndGoesToReview(t *testing.T) {
 	}
 	observationsIntact(t, e, inc.ID)
 
-	// 2. Every adapter is down: the request fails with AI_UNAVAILABLE, says the input is
-	// preserved, and the incident is left exactly as it was (not moved, not lost).
+	// 2. Every adapter is down: a preview fails with AI_UNAVAILABLE and changes nothing.
 	e = newEnv(t)
 	e.wf.Logs = &agent.Analyzer{Primary: stubModel{err: errors.New("connection refused")}}
 	inc = e.inject("A")
-	_, _, err = e.wf.Attribute(ctx, workflowAttr(inc.ID, inc.Version))
+	preview := workflowAttr(inc.ID, inc.Version)
+	preview.Decision = "preview"
+	_, _, err = e.wf.Attribute(ctx, preview)
 	var de *domain.Error
-	if !errors.As(err, &de) || de.Code != domain.CodeAIUnavailable || de.Context["input_preserved"] != true {
-		t.Fatalf("all adapters down: got %v; want AI_UNAVAILABLE with input_preserved", err)
+	if !errors.As(err, &de) || de.Code != domain.CodeAIUnavailable {
+		t.Fatalf("preview with all adapters down: got %v; want AI_UNAVAILABLE", err)
 	}
 	view, err := e.inc.Get(ctx, inc.ID)
 	if err != nil || view.Incident.Status != domain.StatusDetected || view.Incident.Version != inc.Version {
-		t.Fatalf("after the AI outage the incident must be unchanged: %s v%d (was v%d) %v",
-			view.Incident.Status, view.Incident.Version, inc.Version, err)
+		t.Fatalf("a preview must never change the incident: %s v%d (was v%d) %v", view.Incident.Status, view.Incident.Version, inc.Version, err)
+	}
+
+	// 3. The operator asks for the attribution while every adapter is down: the answer is
+	// still AI_UNAVAILABLE with the input preserved, and the record is put in manual review
+	// (NEEDS_REVIEW) with the reason recorded. Nothing is lost.
+	_, _, err = e.wf.Attribute(ctx, workflowAttr(inc.ID, inc.Version))
+	if !errors.As(err, &de) || de.Code != domain.CodeAIUnavailable || de.Context["input_preserved"] != true ||
+		de.Context["current_status"] != string(domain.StatusNeedsReview) {
+		t.Fatalf("all adapters down: got %v (context %v); want AI_UNAVAILABLE, input preserved, left in NEEDS_REVIEW", err, de.Context)
+	}
+	view, err = e.inc.Get(ctx, inc.ID)
+	if err != nil || view.Incident.Status != domain.StatusNeedsReview {
+		t.Fatalf("after the AI outage the incident must be in manual review: %s %v", view.Incident.Status, err)
+	}
+	declined := historyOf(t, e, inc.ID, domain.EventCauseDeclined)
+	if len(declined) != 1 || !strings.Contains(declined[0].Note, "AI processing unavailable") {
+		t.Fatalf("the move to review must be recorded with its reason: %+v", declined)
 	}
 	observationsIntact(t, e, inc.ID)
+
+	// 4. A second failed attempt while already in review records nothing new.
+	if _, _, err = e.wf.Attribute(ctx, workflowAttr(inc.ID, view.Incident.Version)); code(err) != domain.CodeAIUnavailable {
+		t.Fatalf("second attempt during the outage: %v", err)
+	}
+	if again := historyOf(t, e, inc.ID, domain.EventCauseDeclined); len(again) != 1 {
+		t.Fatalf("an incident already in review must not be declined again: %d events", len(again))
+	}
+
+	// 5. The AI comes back: the operator attributes from manual review as usual.
+	e.wf.Logs = &agent.Analyzer{PrimaryOff: "not_configured", Fallbacks: []ports.Reasoning{rules.New()}}
+	inc2, _, err := e.wf.Attribute(ctx, workflowAttr(inc.ID, view.Incident.Version))
+	if err != nil || inc2.Status != domain.StatusAttributed {
+		t.Fatalf("after the outage the review must lead to attribution: %s %v", inc2.Status, err)
+	}
 }

@@ -36,6 +36,7 @@ worker:
   heartbeat_every: 5s
   leader_lease: 15s             # scheduler failover time
   outbox_keep: 1h
+  approval_timeout: 10m          # R15: an unanswered approval request escalates (never auto-approves); 0 disables
 
 auth:
   token_ttl: 12h

@@ -47,12 +47,14 @@ func (s *server) evaluateSelf(ctx context.Context) selfobs.Report {
 	if s.alerts != nil {
 		rep.Alerts = s.alerts.Evaluate(time.Now(), selfobs.Signals{Requests: snap.Requests, ServerErrors: snap.ServerErrors,
 			Objective: o.Availability, DeadManFiring: rep.DeadMan.Firing, DeadManReason: rep.DeadMan.Reason,
-			OutboxOldestSec: snap.OutboxOldestSec, OutboxMaxSec: o.OutboxMaxAge.Seconds()})
+			OutboxOldestSec: snap.OutboxOldestSec, OutboxMaxSec: o.OutboxMaxAge.Seconds(), Indicator: s.indicatorSignal(ctx)})
 		for _, a := range rep.Alerts {
 			v := 0.0
 			if a.Firing {
 				v = 1
-				if a.Name != selfobs.AlertWorkerStall { // the dead-man finding already covers a stall
+				// The dead-man finding already covers a stall, and a monitored service burning
+				// its budget is the incident's problem, not a sign the platform is unhealthy.
+				if a.Name != selfobs.AlertWorkerStall && a.Name != selfobs.AlertIndicatorBurn {
 					rep.Findings = append(rep.Findings, "alert "+a.Name+" firing: "+a.Reason)
 				}
 			}
