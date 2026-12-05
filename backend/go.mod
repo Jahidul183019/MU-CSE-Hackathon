@@ -1,6 +1,6 @@
 module chabagan
 
-go 1.26.0
+go 1.26.11
 
 require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.18.0

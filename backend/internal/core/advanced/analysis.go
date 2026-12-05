@@ -184,7 +184,7 @@ func Analyze(s *Scenario, cfg Config) Analysis {
 			continue
 		}
 		code := ser.Labels["response_code"]
-		if !(strings.HasPrefix(code, "5") || code == "429") {
+		if !strings.HasPrefix(code, "5") && code != "429" {
 			continue
 		}
 		in := Increase(ser, false)

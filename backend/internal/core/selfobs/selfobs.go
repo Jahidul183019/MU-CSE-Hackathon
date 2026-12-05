@@ -65,13 +65,15 @@ type DeadMan struct {
 
 // Report is the platform's view of itself.
 type Report struct {
-	Availability SLI      `json:"availability"`
-	Latency      SLI      `json:"latency"`
-	DeadMan      DeadMan  `json:"dead_mans_switch"`
-	Outbox       SLI      `json:"outbox_freshness"`
-	Healthy      bool     `json:"healthy"`
-	Findings     []string `json:"findings"`
-	Label        string   `json:"label"`
+	Availability SLI     `json:"availability"`
+	Latency      SLI     `json:"latency"`
+	DeadMan      DeadMan `json:"dead_mans_switch"`
+	Outbox       SLI     `json:"outbox_freshness"`
+	// Alerts are the three §14B alerts with their definitions and firing/clearing evidence.
+	Alerts   []AlertState `json:"alerts"`
+	Healthy  bool         `json:"healthy"`
+	Findings []string     `json:"findings"`
+	Label    string       `json:"label"`
 }
 
 func sli(name, def string, good, total, objective float64) SLI {

@@ -52,10 +52,10 @@ flowchart TB
   end
   subgraph PORTS[Driven ports and their adapters]
     direction LR
-    P1[MetricsQuery - fixture / Prometheus]
-    P2[LogQuery - fixture / Loki]
-    P3[TraceQuery - fixture / Tempo]
-    P4[ChangeEvent - fixture 4 sources / local git]
+    P1[MetricsQuery - scenario adapter, PromQL selectors / Prometheus planned]
+    P2[LogQuery - scenario adapter, LogQL line filters / Loki planned]
+    P3[TraceQuery - scenario adapter, TraceQL span sets / Tempo planned]
+    P4[ChangeEvent - scenario adapter, 4 sources]
     P5[Remediation - sim cluster + GitOps sim / Git PR]
     P6[Reasoning - Claude Haiku / rules / fault]
     P7[(AuditStore - PostgreSQL)]

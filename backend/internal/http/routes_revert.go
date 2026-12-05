@@ -92,12 +92,21 @@ func (s *server) revertPR(w http.ResponseWriter, r *http.Request) {
 	if req.Merge != nil {
 		merge = *req.Merge && actor.Can(domain.PermApprove)
 	}
-	var host ports.GitHost = s.Advanced.Git
+	host := s.Advanced.Git
 	if req.FailAt != "" && s.Advanced.FailingGit != nil {
 		host = s.Advanced.FailingGit(req.FailAt)
 	}
 	steps, state := saga.RevertSteps(host, pr, saga.Options{Merge: merge, SyncTimeout: 30 * time.Second})
 	res := saga.Run(r.Context(), steps, nil)
+	if res.Status == saga.Compensated || res.Status == saga.CompensationFailed {
+		// A platform action was reverted by compensation: the R13 self-heal revert alert's source.
+		if s.alerts != nil {
+			s.alerts.RecordRevert(time.Now())
+		}
+		if s.Metrics != nil && s.Metrics.SelfHealReverts != nil {
+			s.Metrics.SelfHealReverts.Inc()
+		}
+	}
 	out := map[string]any{"scenario": id, "pull_request": pr, "state": state, "saga": res, "merge_allowed": merge,
 		"label": "simulated Git host: nothing is pushed to a real repository"}
 

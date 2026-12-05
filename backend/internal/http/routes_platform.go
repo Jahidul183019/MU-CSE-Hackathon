@@ -44,6 +44,24 @@ func (s *server) evaluateSelf(ctx context.Context) selfobs.Report {
 		snap.HeartbeatErr = errNoHeartbeatSource
 	}
 	rep := selfobs.Evaluate(snap, o)
+	if s.alerts != nil {
+		rep.Alerts = s.alerts.Evaluate(time.Now(), selfobs.Signals{Requests: snap.Requests, ServerErrors: snap.ServerErrors,
+			Objective: o.Availability, DeadManFiring: rep.DeadMan.Firing, DeadManReason: rep.DeadMan.Reason,
+			OutboxOldestSec: snap.OutboxOldestSec, OutboxMaxSec: o.OutboxMaxAge.Seconds()})
+		for _, a := range rep.Alerts {
+			v := 0.0
+			if a.Firing {
+				v = 1
+				if a.Name != selfobs.AlertWorkerStall { // the dead-man finding already covers a stall
+					rep.Findings = append(rep.Findings, "alert "+a.Name+" firing: "+a.Reason)
+				}
+			}
+			if s.Metrics != nil && s.Metrics.AlertFiring != nil {
+				s.Metrics.AlertFiring.WithLabelValues(a.Name).Set(v)
+			}
+		}
+		rep.Healthy = len(rep.Findings) == 0
+	}
 	if s.Metrics != nil && s.Metrics.DeadMan != nil {
 		v := 0.0
 		if rep.DeadMan.Firing {
