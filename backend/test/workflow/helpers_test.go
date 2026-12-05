@@ -12,11 +12,3 @@ func workflowAttr(id domain.IncidentID, v int) workflow.AttributeCmd {
 func planCmd(id domain.IncidentID, v int) workflow.PlanCmd {
 	return workflow.PlanCmd{IncidentID: id, Version: v, Actor: sre}
 }
-
-func keys(m map[string]any) []string {
-	var out []string
-	for k := range m {
-		out = append(out, k)
-	}
-	return out
-}

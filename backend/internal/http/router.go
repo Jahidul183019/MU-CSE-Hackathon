@@ -104,19 +104,6 @@ func (s *server) mutating(r chi.Router) chi.Router {
 	return r.With(s.requireUser, s.rateLimit, s.idempotent)
 }
 
-// notYet answers routes that are in the API contract but not built yet, so the
-// frontend can integrate against the final shape today.
-func (s *server) notYet(route, owner, eta string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		s.fail(w, r, &domain.Error{
-			Code:    domain.CodeNotImplemented,
-			Message: route + " is part of the API contract and is being built",
-			Detail:  "owner " + owner + ", planned for " + eta,
-			Context: map[string]any{"route": route, "owner": owner, "eta": eta},
-		})
-	}
-}
-
 func (s *server) routeNotFound(w http.ResponseWriter, r *http.Request) {
 	s.fail(w, r, &domain.Error{Code: domain.CodeNotFound, Message: "no route " + r.Method + " " + r.URL.Path,
 		Detail: "see api/openapi.yaml for the available endpoints"})

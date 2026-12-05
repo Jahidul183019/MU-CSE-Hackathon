@@ -161,9 +161,9 @@ func loadOne(path, id string) (detect.Scenario, Evidence, evidence.Bundle, error
 		id = f.Scenario
 	}
 	scenario, err := detect.Aggregate(id, f.Title, f.Reading, f.Corrections, f.Window, f.Context.Services, rows)
-	f.Evidence.Controllers = f.Context.Controllers
-	f.Evidence.Pods = f.Context.Pods
-	f.Evidence.RemediationAttempt = f.Context.RemediationAttempt
+	f.Controllers = f.Context.Controllers
+	f.Pods = f.Context.Pods
+	f.RemediationAttempt = f.Context.RemediationAttempt
 	return scenario, f.Evidence, toBundle(id, f), err
 }
 

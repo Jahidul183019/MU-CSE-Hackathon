@@ -92,7 +92,7 @@ func (s *server) revertPR(w http.ResponseWriter, r *http.Request) {
 	if req.Merge != nil {
 		merge = *req.Merge && actor.Can(domain.PermApprove)
 	}
-	var host ports.GitHost = s.Advanced.Git
+	host := s.Advanced.Git
 	if req.FailAt != "" && s.Advanced.FailingGit != nil {
 		host = s.Advanced.FailingGit(req.FailAt)
 	}

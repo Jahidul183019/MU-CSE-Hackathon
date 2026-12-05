@@ -361,13 +361,13 @@ func (r *run) declareAll(ctx context.Context) {
 		wg.Add(1)
 		go func(worker int) {
 			defer wg.Done()
-			rng := rand.New(rand.NewSource(r.cfg.Seed + int64(worker)))
+			rng := rand.New(rand.NewSource(r.cfg.Seed + int64(worker))) //nolint:gosec // G404: seeded so a lab run is reproducible; not security
 			for j := range jobs {
 				r.declare(ctx, rng, worker, j)
 			}
 		}(w)
 	}
-	rng := rand.New(rand.NewSource(r.cfg.Seed))
+	rng := rand.New(rand.NewSource(r.cfg.Seed)) //nolint:gosec // G404: seeded so a lab run is reproducible; not security
 produce:
 	for i := 0; i < r.cfg.Incidents; i++ {
 		j := job{index: i, key: fmt.Sprintf("%s-job-%d", r.id, i)}
@@ -495,7 +495,7 @@ func (r *run) contend(ctx context.Context) []HotStat {
 			wg.Add(1)
 			go func(h, w int, id domain.IncidentID) {
 				defer wg.Done()
-				rng := rand.New(rand.NewSource(r.cfg.Seed + int64(h*1000+w)))
+				rng := rand.New(rand.NewSource(r.cfg.Seed + int64(h*1000+w))) //nolint:gosec // G404: seeded so a lab run is reproducible; not security
 				<-gun
 				r.enter()
 				defer r.inFl.Add(-1)

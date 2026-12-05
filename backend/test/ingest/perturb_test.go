@@ -105,7 +105,7 @@ func TestNewScrapeGapRaisesOneMoreNoDataAlertNotZeroErrors(t *testing.T) {
 
 func TestCounterResetIsReportedNeverANegativeRate(t *testing.T) {
 	f := readFixture(t, "I")
-	var target int = -1
+	target := -1
 	for i, c := range f.Counters {
 		if c.Labels["reporter"] == "destination" && strings.HasPrefix(c.Labels["response_code"], "2") && c.Labels["pod"] == "" {
 			target = i

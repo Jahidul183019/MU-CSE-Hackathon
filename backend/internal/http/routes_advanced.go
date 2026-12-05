@@ -313,14 +313,19 @@ func (s *server) injectAdvanced(w http.ResponseWriter, r *http.Request) {
 // alerting rules (?format=prometheus), so the objective lives outside this platform too.
 func (s *server) exportSLO(w http.ResponseWriter, r *http.Request) {
 	svc := chi.URLParam(r, "service")
+	if !serviceName.MatchString(svc) {
+		// The name is written into the YAML: accept only a DNS-style service name.
+		s.fail(w, r, domain.ErrValidation("service", "lowercase letters, digits, '.' and '-', up to 63 characters"))
+		return
+	}
 	cfg := s.advancedSLO(r, svc)
 	switch r.URL.Query().Get("format") {
 	case "", "openslo":
 		w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
-		_, _ = w.Write([]byte(advanced.OpenSLO(cfg)))
+		_, _ = w.Write([]byte(advanced.OpenSLO(cfg))) //nolint:gosec // G705: service validated above; YAML served with nosniff
 	case "prometheus":
 		w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
-		_, _ = w.Write([]byte(advanced.PrometheusRules(cfg)))
+		_, _ = w.Write([]byte(advanced.PrometheusRules(cfg))) //nolint:gosec // G705: service validated above; YAML served with nosniff
 	default:
 		s.fail(w, r, domain.ErrValidation("format", "openslo or prometheus"))
 	}

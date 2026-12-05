@@ -127,9 +127,7 @@ func New(cfg Config, log *slog.Logger) (*Client, error) {
 		return nil, errors.New("claude: base URL, model and API key are required")
 	}
 	u, err := url.Parse(cfg.BaseURL)
-	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" ||
-		!(u.Scheme == "https" && u.Host == "api.anthropic.com" ||
-			u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")) {
+	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || !allowedEndpoint(u) {
 		return nil, errors.New("claude: expected the Anthropic API endpoint or a local test endpoint")
 	}
 	switch anthropic.OutputConfigEffort(cfg.Effort) {
@@ -514,4 +512,10 @@ func (c *Client) Status() map[string]any {
 		"prompt_version": PromptVersion, "timeout_ms": c.cfg.Timeout.Milliseconds(), "breaker": breaker,
 		"cache_entries": len(c.cache), "stats": c.stats, "model_listed": c.modelListed,
 	}
+}
+
+// allowedEndpoint accepts the real API host over TLS, or a local test server.
+func allowedEndpoint(u *url.URL) bool {
+	local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"
+	return (u.Scheme == "https" && u.Host == "api.anthropic.com") || (u.Scheme == "http" && local)
 }
