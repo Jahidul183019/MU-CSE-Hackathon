@@ -80,6 +80,9 @@ type WorkerConfig struct {
 	HeartbeatEvery time.Duration `yaml:"heartbeat_every"`
 	LeaderLease    time.Duration `yaml:"leader_lease"`
 	OutboxKeep     time.Duration `yaml:"outbox_keep"`
+	// ApprovalTimeout escalates an incident whose approval request waited longer (R15:
+	// "an approval request that times out escalates; it never auto-approves"). 0 disables.
+	ApprovalTimeout time.Duration `yaml:"approval_timeout"`
 }
 
 // AuthConfig lists seeded demo users. There is no production identity system (statement Section 5).
@@ -127,6 +130,13 @@ func Load() (Config, error) {
 	if v := os.Getenv("WORKER_METRICS_ADDR"); v != "" {
 		cfg.Worker.MetricsAddr = v
 	}
+	if v := os.Getenv("APPROVAL_TIMEOUT"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil {
+			return cfg, fmt.Errorf("APPROVAL_TIMEOUT must be a duration such as 10m: %w", err)
+		}
+		cfg.Worker.ApprovalTimeout = d
+	}
 	// Connection budgets per process. Hosted poolers cap clients (Supabase's free
 	// session pooler allows 15 in total), so each host can shrink the pool by env.
 	if err := envInt32("DB_MAX_CONNS_API", &cfg.Database.MaxConnsAPI); err != nil {
@@ -158,6 +168,7 @@ func (c Config) validate() error {
 	check(c.RateLimit.MutatingPerSecond > 0 && c.RateLimit.Burst > 0, "rate_limit values must be > 0")
 	check(c.Worker.BatchSize > 0 && c.Worker.MaxAttempts > 0, "worker.batch_size and worker.max_attempts must be > 0")
 	check(c.Worker.Lease > 0 && c.Worker.LeaderLease > 0, "worker leases must be > 0")
+	check(c.Worker.ApprovalTimeout >= 0, "worker.approval_timeout must be >= 0 (0 disables the timeout)")
 	check(c.Auth.TokenTTL > 0, "auth.token_ttl must be > 0")
 	check(len(c.Auth.Users) > 0, "auth.users must list at least one demo user")
 	seen := map[string]bool{}
@@ -185,7 +196,7 @@ func defaults() Config {
 		RateLimit:   RateLimit{MutatingPerSecond: 5, Burst: 10},
 		Idempotency: IdemConfig{InProgressWait: 3 * time.Second, StaleAfter: time.Minute, Keep: 24 * time.Hour},
 		Worker: WorkerConfig{MetricsAddr: ":9101", BatchSize: 10, Lease: 30 * time.Second, MaxAttempts: 8,
-			PollInterval: 2 * time.Second, HeartbeatEvery: 5 * time.Second, LeaderLease: 15 * time.Second, OutboxKeep: time.Hour},
+			PollInterval: 2 * time.Second, HeartbeatEvery: 5 * time.Second, LeaderLease: 15 * time.Second, OutboxKeep: time.Hour, ApprovalTimeout: 10 * time.Minute},
 		Auth: AuthConfig{TokenTTL: 12 * time.Hour},
 	}
 }

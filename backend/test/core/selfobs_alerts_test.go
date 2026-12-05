@@ -30,8 +30,8 @@ func TestSelfAlertsFireAndClear(t *testing.T) {
 	sig := ok
 	sig.Requests = 1000
 	as := a.Evaluate(t0, sig)
-	if len(as) != 3 {
-		t.Fatalf("want 3 alerts, got %d", len(as))
+	if len(as) != 4 || as[0].Name != selfobs.AlertIndicatorBurn {
+		t.Fatalf("want 4 alerts, §14B alert 1 (indicator_burn) first, got %d", len(as))
 	}
 	for _, x := range as {
 		if x.Firing || x.Condition == "" || x.Window == "" || x.Recovery == "" || x.PromRule == "" {
@@ -78,5 +78,34 @@ func TestSelfAlertsFireAndClear(t *testing.T) {
 	r := alertByName(t, a.Evaluate(t0.Add(28*time.Minute), sig), selfobs.AlertSelfHealRevert)
 	if r.Firing || len(r.Transitions) != 2 || r.Transitions[1].State != "cleared" {
 		t.Fatalf("revert should clear after its window: %+v", r)
+	}
+}
+
+// §14B alert 1: the monitored indicator crosses the page burn threshold. It fires while
+// an open incident's indicator burns, keeps its state when the store cannot be read,
+// and clears when no incident burns any more.
+func TestIndicatorBurnAlertFiresAndClears(t *testing.T) {
+	a := selfobs.NewAlerter()
+	t0 := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
+	sig := selfobs.Signals{Objective: 0.995, OutboxMaxSec: 120}
+
+	if b := alertByName(t, a.Evaluate(t0, sig), selfobs.AlertIndicatorBurn); b.Firing || b.Reason != "no incident source in this process" {
+		t.Fatalf("no source: %+v", b)
+	}
+	sig.Indicator = &selfobs.IndicatorSignal{Burning: []string{"INC-1 payments-api: tier 1 burn 142.0x (1h) and 142.0x (5m) >= 14.4x"}}
+	b := alertByName(t, a.Evaluate(t0.Add(time.Minute), sig), selfobs.AlertIndicatorBurn)
+	if !b.Firing || b.Since == nil || len(b.Transitions) != 1 || b.Transitions[0].State != "firing" {
+		t.Fatalf("should fire on a burning incident: %+v", b)
+	}
+	// Missing data is not a recovery: the alert keeps firing and says why.
+	sig.Indicator = &selfobs.IndicatorSignal{Err: "connection refused"}
+	b = alertByName(t, a.Evaluate(t0.Add(2*time.Minute), sig), selfobs.AlertIndicatorBurn)
+	if !b.Firing || len(b.Transitions) != 1 {
+		t.Fatalf("a store error must keep the state: %+v", b)
+	}
+	sig.Indicator = &selfobs.IndicatorSignal{Burning: []string{}}
+	b = alertByName(t, a.Evaluate(t0.Add(3*time.Minute), sig), selfobs.AlertIndicatorBurn)
+	if b.Firing || len(b.Transitions) != 2 || b.Transitions[1].State != "cleared" {
+		t.Fatalf("should clear when nothing burns: %+v", b)
 	}
 }

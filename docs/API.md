@@ -73,7 +73,7 @@ and the Git host is *simulated*.
 | POST | `/advanced/scenarios/{id}/inject` | R8-R10, R14 | Declares the incident and records the evaluation in history (no incident when nothing burns) |
 | POST | `/advanced/scenarios/{id}/revert-pr` | R11 | Field-level revert PR as a Saga with compensations; `{"merge":bool,"fail_at":step,"incident_id":id}` |
 | GET | `/slo/{service}/export` | R8 | OpenSLO v1 (default) or Prometheus rules (`?format=prometheus`) |
-| GET | `/platform/slo` | R13 | The platform's own SLO, outbox freshness, the worker dead-man's switch, and the three §14B alerts (`platform_burn` >= 14.4x over 5 m, `worker_stall` heartbeat or queue age, `selfheal_revert` saga compensation in 10 m), each with condition, window, recovery, Prometheus rule and its firing/cleared transitions (per instance) |
+| GET | `/platform/slo` | R13 | The platform's own SLO, outbox freshness, the worker dead-man's switch, and the four §14B alerts (`indicator_burn` a monitored indicator above a page burn tier until recovery is verified, `platform_burn` >= 14.4x over 5 m, `worker_stall` heartbeat or queue age, `selfheal_revert` saga compensation in 10 m), each with condition, window, recovery, Prometheus rule and its firing/cleared transitions (per instance) |
 | GET | `/metrics` (root) | R13 | Prometheus text; includes `chabagan_deadman_firing`, `chabagan_worker_heartbeat_timestamp_seconds`, `chabagan_alert_firing{alert}` and `chabagan_selfheal_reverts_total` |
 
 Verdicts: `attributed`, `cause_outside_mesh`, `insufficient_evidence`, `cause_removed_symptom_persists`

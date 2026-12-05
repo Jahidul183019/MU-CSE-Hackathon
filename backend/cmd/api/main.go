@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"chabagan/internal/adapters/tracing"
 	httpapi "chabagan/internal/http"
 	"chabagan/internal/platform/bootstrap"
 )
@@ -32,6 +33,8 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer app.Close()
+	stopTracing := startTracing(app) // wire_tracing.go (R13: own traces, opt-in)
+	defer stopTracing()
 
 	deps := wireCore(app)              // wire_core.go   (M1)
 	deps.Detect = wireDetect(ctx, app) // wire_detect.go (M2)
@@ -42,7 +45,7 @@ func run(ctx context.Context) error {
 
 	srv := &http.Server{
 		Addr:              app.Cfg.HTTP.Addr,
-		Handler:           httpapi.NewRouter(deps),
+		Handler:           tracing.Middleware(tracer, httpapi.NewRouter(deps)),
 		ReadHeaderTimeout: app.Cfg.HTTP.ReadHeaderTimeout,
 		WriteTimeout:      app.Cfg.HTTP.WriteTimeout,
 		IdleTimeout:       90 * time.Second,
