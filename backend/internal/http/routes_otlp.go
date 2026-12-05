@@ -250,7 +250,7 @@ func attrString(a otlpAttr) string {
 func otlpMetricsToSeries(raw []byte) ([]byte, error) {
 	var b otlpMetricsBody
 	if err := json.Unmarshal(raw, &b); err != nil {
-		return nil, fmt.Errorf("not OTLP/JSON metrics: %v", err)
+		return nil, fmt.Errorf("not OTLP/JSON metrics: %w", err)
 	}
 	byKey := map[string]*seriesOut{}
 	var order []string
