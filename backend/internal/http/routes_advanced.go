@@ -45,6 +45,7 @@ type AdvancedDeps struct {
 func (s *server) mountAdvanced(api chi.Router) {
 	api.Get("/advanced/scenarios", s.listAdvanced)
 	api.Get("/advanced/scenarios/{id}", s.getAdvanced)
+	api.Get("/advanced/scenarios/{id}/query", s.queryEvidence) // routes_query.go (R9, §19 ports)
 	api.Get("/slo/{service}/export", s.exportSLO)
 	api.Group(func(m chi.Router) {
 		m = s.mutating(m)

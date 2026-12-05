@@ -17,6 +17,7 @@ import (
 
 	"chabagan/internal/core/domain"
 	"chabagan/internal/core/ports"
+	"chabagan/internal/core/selfobs"
 	"chabagan/internal/platform/idempotency"
 	"chabagan/internal/platform/obs"
 )
@@ -60,11 +61,12 @@ type Deps struct {
 type server struct {
 	Deps
 	limiter *limiter
+	alerts  *selfobs.Alerter // R13 §14B alerts, evaluated with the platform's own SLO
 }
 
 // NewRouter builds the HTTP handler.
 func NewRouter(d Deps) http.Handler {
-	s := &server{Deps: d, limiter: newLimiter(d.Limits.MutatingPerSecond, d.Limits.Burst)}
+	s := &server{Deps: d, limiter: newLimiter(d.Limits.MutatingPerSecond, d.Limits.Burst), alerts: selfobs.NewAlerter()}
 
 	r := chi.NewRouter()
 	r.Use(s.cors, s.requestMeta, s.recoverer, s.observe)

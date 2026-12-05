@@ -69,11 +69,12 @@ and the Git host is *simulated*.
 |---|---|---|---|
 | GET | `/advanced/scenarios` | R8-R10 | I-Q and every variant with verdict, mechanism, severity and headline |
 | GET | `/advanced/scenarios/{id}` | R8-R10 | Full evaluation; `?view=observation` or `?view=attribution` trims it |
+| GET | `/advanced/scenarios/{id}/query` | R9, §19 | Evidence by query through the telemetry ports, on seeds and `live:<id>`: `lang=promql` (vector selector with `= != =~ !~`), `lang=logql` (stream selector + `\|= != \|~ !~`), `lang=traceql` (`{ a && b }` on service, kind, status, status code, duration, attributes), `lang=trace&q=<trace id>`, `lang=changes&source=&kind=&name=`, `lang=revision&q=<id or sha>`; optional `start`, `end` (RFC 3339), `limit` (1-1000). Returns `evidence_ids` + results; a syntax error is 422 with the position |
 | POST | `/advanced/scenarios/{id}/inject` | R8-R10, R14 | Declares the incident and records the evaluation in history (no incident when nothing burns) |
 | POST | `/advanced/scenarios/{id}/revert-pr` | R11 | Field-level revert PR as a Saga with compensations; `{"merge":bool,"fail_at":step,"incident_id":id}` |
 | GET | `/slo/{service}/export` | R8 | OpenSLO v1 (default) or Prometheus rules (`?format=prometheus`) |
-| GET | `/platform/slo` | R13 | The platform's own SLO, outbox freshness and the worker dead-man's switch |
-| GET | `/metrics` (root) | R13 | Prometheus text; includes `chabagan_deadman_firing` and `chabagan_worker_heartbeat_timestamp_seconds` |
+| GET | `/platform/slo` | R13 | The platform's own SLO, outbox freshness, the worker dead-man's switch, and the three §14B alerts (`platform_burn` >= 14.4x over 5 m, `worker_stall` heartbeat or queue age, `selfheal_revert` saga compensation in 10 m), each with condition, window, recovery, Prometheus rule and its firing/cleared transitions (per instance) |
+| GET | `/metrics` (root) | R13 | Prometheus text; includes `chabagan_deadman_firing`, `chabagan_worker_heartbeat_timestamp_seconds`, `chabagan_alert_firing{alert}` and `chabagan_selfheal_reverts_total` |
 
 Verdicts: `attributed`, `cause_outside_mesh`, `insufficient_evidence`, `cause_removed_symptom_persists`
 (metastable), `latency_only` (gray failure), `no_active_burn`.

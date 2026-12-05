@@ -43,6 +43,9 @@ type Metrics struct {
 	// R13 dead-man's switch: the freshest worker heartbeat (unix seconds) and 1 while it fires.
 	WorkerHeartbeat prometheus.Gauge
 	DeadMan         prometheus.Gauge
+	// R13 §14B alerts: saga compensations (self-heal reverts) and 1 per alert while it fires.
+	SelfHealReverts prometheus.Counter
+	AlertFiring     *prometheus.GaugeVec
 }
 
 // NewMetrics registers the platform's collectors on a fresh registry.
@@ -83,8 +86,14 @@ func NewMetrics(instance string) *Metrics {
 		DeadMan: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "chabagan_deadman_firing", Help: "1 while the worker dead-man's switch fires (heartbeat stale or missing).", ConstLabels: labels,
 		}),
+		SelfHealReverts: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "chabagan_selfheal_reverts_total", Help: "Platform actions reverted by saga compensation (the self-heal revert alert's source).", ConstLabels: labels,
+		}),
+		AlertFiring: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "chabagan_alert_firing", Help: "1 while the named R13 alert fires (platform_burn, worker_stall, selfheal_revert).", ConstLabels: labels,
+		}, []string{"alert"}),
 	}
 	reg.MustRegister(m.HTTPRequests, m.HTTPDuration, m.Replays, m.RateLimited, m.OutboxProcessed, m.OutboxPending, m.OutboxOldest, m.IsLeader,
-		m.WorkerHeartbeat, m.DeadMan)
+		m.WorkerHeartbeat, m.DeadMan, m.SelfHealReverts, m.AlertFiring)
 	return m
 }
