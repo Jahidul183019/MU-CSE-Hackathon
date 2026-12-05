@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, GitPullRequest, Search, Siren } from 'lucide-react'
+import { ArrowLeft, ArrowRight, GitPullRequest, Radio, Search, Siren } from 'lucide-react'
 import { advancedApi, burn, CASE_INTENT, pct, REVERT_FAIL_STEPS, VERDICT_LABEL, VERDICT_TONE, type AdvancedScenario, type Analysis, type SliEval } from '@/api/advanced'
 import { describeError } from '@/api/errors'
 import { Button } from '@/components/ui/button'
@@ -48,6 +48,7 @@ function CaseList({ rows }: { rows: AdvancedScenario[] }) {
       {rows.map((scenario) => {
         const variant = isVariant(scenario.id)
         const name = variant ? shortId(scenario.id).replaceAll('-', ' ') : scenario.title
+        const longId = !variant && scenario.id.length > 3
         return (
           <li key={scenario.id}>
             <Link
@@ -55,10 +56,11 @@ function CaseList({ rows }: { rows: AdvancedScenario[] }) {
               className="group grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 px-4 py-3.5 transition-colors hover:bg-accent/40 focus-visible:outline-offset-[-2px] sm:px-5 xl:grid-cols-[auto_minmax(12rem,1fr)_minmax(0,1.25fr)_12rem_auto]"
             >
               <span className="flex size-8 items-center justify-center rounded-lg border bg-surface-raised font-mono text-xs font-medium" aria-hidden>
-                {variant ? <Search className="size-3.5" /> : scenario.id}
+                {variant ? <Search className="size-3.5" /> : longId ? <Radio className="size-3.5" /> : scenario.id}
               </span>
               <span className="min-w-0">
                 <span className="block text-sm font-semibold group-hover:underline">{name}</span>
+                {longId ? <span className="mt-0.5 block truncate font-mono text-xs text-muted-foreground" title={scenario.id}>{scenario.id}</span> : null}
                 {CASE_INTENT[scenario.id] ? <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{CASE_INTENT[scenario.id]}</span> : null}
               </span>
               <span className="col-start-2 row-start-2 line-clamp-3 min-w-0 text-[13px] leading-relaxed break-words text-muted-foreground xl:col-start-3 xl:row-start-1">{scenario.headline}</span>

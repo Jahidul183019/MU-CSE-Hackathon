@@ -42,8 +42,8 @@ function GuardrailLab() {
 function ScenarioRow({ s, onInject, busy }: { s: ScenarioInfo; onInject: () => void; busy: boolean }) {
   return (
     <li>
-      <article className="grid gap-3 px-4 py-3.5 sm:grid-cols-[2rem_minmax(0,1fr)_auto] sm:items-center sm:gap-4">
-        <span className="flex size-7 items-center justify-center rounded-md border bg-surface-raised font-mono text-xs font-medium">{s.id}</span>
+      <article className="grid gap-3 px-4 py-3.5 sm:grid-cols-[minmax(2rem,auto)_minmax(0,1fr)_auto] sm:items-center sm:gap-4">
+        <span title={s.id} className="block h-7 w-fit min-w-7 max-w-[14rem] truncate rounded-md border bg-surface-raised px-1.5 text-center font-mono text-xs font-medium leading-[26px]">{s.id}</span>
         <div className="min-w-0">
           <h3 className="text-sm font-medium">{s.title}</h3>
           <p className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">{s.summary}</p>
