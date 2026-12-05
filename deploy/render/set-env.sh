@@ -6,9 +6,13 @@
 #   bash deploy/render/set-env.sh --also-us        # also chabagan-api-us
 #   bash deploy/render/set-env.sh --deploy         # then start a deploy
 #   bash deploy/render/set-env.sh --gemini-keys-file ~/gemini.keys   # one key per line (or comma separated)
+#   bash deploy/render/set-env.sh --otlp-only --also-us   # only OTLP_INGEST_TOKEN (R7 receiver); nothing else changes
 #
 # Render access: RENDER_API_KEY if set, else the token of the logged-in Render CLI
-# (`render login`, stored in ~/.render/cli.yaml), else a prompt.
+# (`render login`, stored in ~/.render/cli.yaml), else RENDER_API_KEY in the repo's gitignored
+# .env, else a prompt.
+# OTLP_INGEST_TOKEN (R7 Collector receiver) comes from OTLP_INGEST_TOKEN_RENDER in the
+# environment or in .env; when neither has it, Render's value is left as it is.
 # CLAUDE_API_KEY and GEMINI_API_KEYS come from the environment, the keys file, or a hidden
 # prompt; leave a prompt empty to keep the value Render already has.
 # Secrets are never printed, logged or written anywhere but Render.
@@ -17,15 +21,29 @@
 set -euo pipefail
 
 API=https://api.render.com/v1
+# python3, or python where python3 is only the Windows Store placeholder.
+PY=python3; "$PY" -c 1 2>/dev/null || PY=python
 SERVICES=(srv-dc9aorgm7kps73fuv85g)        # chabagan-api (Singapore)
 US_SERVICE=srv-dc9b66bm8hqs738s1nl0         # chabagan-api-us
 DEPLOY=false
 GEMINI_FILE=
+OTLP_ONLY=false
+ENV_FILE="$(cd "$(dirname "$0")/../.." && pwd)/.env"
+# Reads KEY from the repo's .env without echoing it (values may contain any character).
+dotenv() { [[ -f "$ENV_FILE" ]] && "$PY" - "$ENV_FILE" "$1" <<'PY' || true
+import sys
+for line in open(sys.argv[1], encoding="utf-8"):
+    k, sep, v = line.strip().partition("=")
+    if sep and k == sys.argv[2]:
+        sys.stdout.write(v.strip().strip('"').strip("'"))
+PY
+}
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --also-us) SERVICES+=("$US_SERVICE") ;;
     --deploy) DEPLOY=true ;;
     --gemini-keys-file) GEMINI_FILE=${2:?--gemini-keys-file needs a path}; shift ;;
+    --otlp-only) OTLP_ONLY=true ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -58,7 +76,7 @@ REMOVE=(LLM_API_KEY LLM_BASE_URL LLM_MODEL LLM_REASONING_EFFORT CLAUDE_API_EFFOR
 
 if [[ -z "${RENDER_API_KEY:-}" && -f "$HOME/.render/cli.yaml" ]]; then
   # The Render CLI's own login token (it has no command for env vars, but its token works on the API).
-  RENDER_API_KEY=$(python3 - "$HOME/.render/cli.yaml" <<'PY' || true
+  RENDER_API_KEY=$("$PY" - "$HOME/.render/cli.yaml" <<'PY' || true
 import re, sys, time
 text = open(sys.argv[1]).read()
 key = re.search(r"^\s+key:\s*(\S+)", text, re.M)
@@ -70,20 +88,30 @@ PY
   [[ -n "$RENDER_API_KEY" ]] && echo "Using the Render CLI login token." || echo "The Render CLI token is missing or expired (run: render login)."
 fi
 if [[ -z "${RENDER_API_KEY:-}" ]]; then
+  RENDER_API_KEY=$(dotenv RENDER_API_KEY)
+  [[ -n "$RENDER_API_KEY" ]] && echo "Using RENDER_API_KEY from .env."
+fi
+if [[ -z "${RENDER_API_KEY:-}" ]]; then
   read -rsp "Render API key (Account Settings > API Keys): " RENDER_API_KEY; echo
 fi
 [[ -n "$RENDER_API_KEY" ]] || { echo "a Render API key or CLI login is required" >&2; exit 1; }
-if [[ -z "${CLAUDE_API_KEY:-}" ]]; then
+OTLP_INGEST_TOKEN=${OTLP_INGEST_TOKEN_RENDER:-$(dotenv OTLP_INGEST_TOKEN_RENDER)}
+if $OTLP_ONLY; then
+  [[ -n "$OTLP_INGEST_TOKEN" ]] || { echo "--otlp-only: set OTLP_INGEST_TOKEN_RENDER in .env first" >&2; exit 1; }
+  PLAIN=(); REMOVE=(); CLAUDE_API_KEY=; GEMINI_API_KEYS=
+fi
+if ! $OTLP_ONLY && [[ -z "${CLAUDE_API_KEY:-}" ]]; then
   read -rsp "Claude API key (sk-ant-...; empty = keep Render's value): " CLAUDE_API_KEY; echo
 fi
 if [[ -z "${GEMINI_API_KEYS:-}" && -n "$GEMINI_FILE" ]]; then
   GEMINI_API_KEYS=$(grep -v '^[[:space:]]*#' "$GEMINI_FILE" | tr -s '[:space:],' ',' | sed 's/^,//; s/,$//')
 fi
-if [[ -z "${GEMINI_API_KEYS:-}" ]]; then
+if ! $OTLP_ONLY && [[ -z "${GEMINI_API_KEYS:-}" ]]; then
   read -rsp "Gemini API keys, comma separated (empty = keep Render's value): " GEMINI_API_KEYS; echo
 fi
-export RENDER_API_KEY CLAUDE_API_KEY GEMINI_API_KEYS
+export RENDER_API_KEY CLAUDE_API_KEY GEMINI_API_KEYS OTLP_INGEST_TOKEN
 SECRETS=()
+[[ -n "$OTLP_INGEST_TOKEN" ]] && SECRETS+=(OTLP_INGEST_TOKEN)
 [[ -n "$CLAUDE_API_KEY" ]] && SECRETS+=(CLAUDE_API_KEY)
 [[ -n "$GEMINI_API_KEYS" ]] && SECRETS+=(GEMINI_API_KEYS)
 [[ -n "$GEMINI_API_KEYS" ]] && echo "Gemini pool: $(tr ',' '\n' <<<"$GEMINI_API_KEYS" | grep -c .) keys."
@@ -106,12 +134,12 @@ trap 'rm -f "$BODY_FILE"' EXIT
 chmod 600 "$BODY_FILE"
 
 # Writes {"value": <value>} to the private body file; the value never appears on a command line.
-body_for() { python3 -c 'import json,os,sys; sys.stdout.write(json.dumps({"value": os.environ[sys.argv[1]]}))' "$1" >"$BODY_FILE"; }
+body_for() { "$PY" -c 'import json,os,sys; sys.stdout.write(json.dumps({"value": os.environ[sys.argv[1]]}))' "$1" >"$BODY_FILE"; }
 
 fail=0
 for svc in "${SERVICES[@]}"; do
   echo "== $svc"
-  for kv in "${PLAIN[@]}"; do
+  for kv in ${PLAIN[@]+"${PLAIN[@]}"}; do
     key=${kv%%=*}
     export _VAL=${kv#*=}
     body_for _VAL
@@ -125,7 +153,7 @@ for svc in "${SERVICES[@]}"; do
     echo "  set    $key = (hidden)  [HTTP $code]"
     [[ $code == 200 || $code == 201 ]] || fail=1
   done
-  for key in "${REMOVE[@]}"; do
+  for key in ${REMOVE[@]+"${REMOVE[@]}"}; do
     code=$(render_api DELETE "/services/$svc/env-vars/$key")
     case $code in
       200|204) echo "  delete $key  [HTTP $code]" ;;

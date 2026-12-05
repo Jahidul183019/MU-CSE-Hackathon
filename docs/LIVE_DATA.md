@@ -189,3 +189,25 @@ curl -s "localhost:8080/api/advanced/scenarios/live:prod-window-1?ai=true" -H "A
 
 - **Pull adapters** that query Prometheus (PromQL), Loki (LogQL) and Tempo (TraceQL) behind the organiser's OTel Collector (R7). The `TelemetryIngest` port and `Assemble` are shaped so a pull adapter only has to produce the same batches.
 - **Live delete of a dataset.** Datasets are append-only by design: the evidence trail is never rewritten.
+
+## Through a real OpenTelemetry Collector (R7)
+
+```
+docker compose --env-file .env -f deploy/docker-compose.yml -p chabagan --profile otel up -d otel-collector
+python tools/replay_otlp.py I --metrics                 # traces, logs, metrics into the Collector on :4318
+curl -s localhost:8080/api/ingest/otlp/status          # receiving / silent (degraded) per dataset
+```
+
+The Collector (`deploy/otel/collector.yaml`) runs the R7 pipeline: otlp and prometheus receivers;
+memory_limiter, batch, resource, transform (http.status_code -> http.response.status_code,
+Service_Name -> service.name) and tail_sampling (every error trace and 5xx kept; the rest at
+`OTEL_SAMPLE_PERCENT`, default 100). Its `otlphttp` exporter (JSON, gzip, retry queue) posts to
+`/api/ingest/otlp/<OTLP_DATASET>/v1/*` with the shared `X-OTLP-Token`. Change events are not an
+OTel signal: send them to `/api/ingest/datasets/<id>/changes`. The prometheus receiver scrapes
+the platform's own `/metrics` into `live:platform-self`.
+
+Outage handling: when the Collector stops, `/api/ingest/otlp/status` marks the dataset `silent`
+after 150 s and says which data the analysis covers. When it returns, its queue resends; a
+resent batch is a replay (content hash), and resent spans and logs are deduplicated, so nothing
+is counted twice. Without a Collector, `tools/replay_otlp.py ... --endpoint
+http://localhost:8080/api/ingest/otlp/<id> --token <OTLP_INGEST_TOKEN>` posts to the receiver directly.

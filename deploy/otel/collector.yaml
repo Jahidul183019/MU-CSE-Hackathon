@@ -1,0 +1,92 @@
+# R7: a real OpenTelemetry Collector in front of the platform.
+#
+#   docker compose --env-file .env -f deploy/docker-compose.yml -p chabagan --profile otel up -d otel-collector
+#   python tools/replay_otlp.py I --metrics          # traces, logs and metrics into :4318
+#
+# Every signal is exported (OTLP/HTTP, JSON) to the platform's receiver
+# POST /api/ingest/otlp/<dataset>/v1/{traces,logs,metrics} and analysed as live:<dataset>.
+# The platform's own /metrics are scraped by the prometheus receiver into live:platform-self.
+receivers:
+  otlp:
+    protocols:
+      grpc: { endpoint: 0.0.0.0:4317 }
+      http: { endpoint: 0.0.0.0:4318 }
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: chabagan-api
+          scrape_interval: 60s          # the SLO windows assume 1-minute points
+          static_configs:
+            - targets: [api-1:8001, api-2:8002]
+
+processors:
+  # Refuse data before running out of memory (the Collector answers 503, senders retry).
+  memory_limiter: { check_interval: 1s, limit_mib: 400, spike_limit_mib: 100 }
+  # Batches stay well under the platform's 16 MiB ingest cap.
+  batch: { send_batch_size: 1000, send_batch_max_size: 2000, timeout: 5s }
+  resource:
+    attributes:
+      - { key: deployment.environment, value: cha-bagan-ops-local, action: upsert }
+      - { key: collector.pipeline, value: chabagan-r7, action: upsert }
+  # Semantic-convention normalisation at the pipeline: legacy Envoy http.status_code is
+  # copied to the stable http.response.status_code, and the Service_Name log attribute
+  # becomes the service.name resource attribute. (The platform's ACL accepts both too.)
+  transform:
+    error_mode: ignore
+    trace_statements:
+      - context: span
+        statements:
+          - set(attributes["http.response.status_code"], attributes["http.status_code"]) where attributes["http.response.status_code"] == nil and attributes["http.status_code"] != nil
+    log_statements:
+      - context: log
+        statements:
+          - set(resource.attributes["service.name"], attributes["Service_Name"]) where resource.attributes["service.name"] == nil and attributes["Service_Name"] != nil
+  # Tail sampling: every error trace and every 5xx is kept; the rest is sampled.
+  # OTEL_SAMPLE_PERCENT defaults to 100 so a replayed scenario reaches the platform whole;
+  # lower it in production.
+  tail_sampling:
+    decision_wait: 10s
+    policies:
+      - { name: keep-errors, type: status_code, status_code: { status_codes: [ERROR] } }
+      - { name: keep-5xx, type: numeric_attribute, numeric_attribute: { key: http.response.status_code, min_value: 500, max_value: 599 } }
+      - name: sample-rest
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: ${env:OTEL_SAMPLE_PERCENT:-100}
+
+exporters:
+  otlphttp/chabagan:
+    endpoint: http://nginx:8080/api/ingest/otlp/${env:OTLP_DATASET:-collector-live}
+    encoding: json
+    compression: gzip
+    headers: { X-OTLP-Token: "${env:OTLP_INGEST_TOKEN}" }
+    # During a platform outage the queue holds batches and retries them; the platform
+    # deduplicates a resent batch by content hash, so nothing is counted twice.
+    retry_on_failure: { enabled: true, initial_interval: 2s, max_interval: 30s, max_elapsed_time: 10m }
+    sending_queue: { enabled: true, queue_size: 5000 }
+  otlphttp/self:
+    endpoint: http://nginx:8080/api/ingest/otlp/platform-self
+    encoding: json
+    compression: gzip
+    headers: { X-OTLP-Token: "${env:OTLP_INGEST_TOKEN}" }
+    retry_on_failure: { enabled: true }
+  debug: { verbosity: basic }
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, transform, tail_sampling, batch]
+      exporters: [otlphttp/chabagan, debug]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, transform, batch]
+      exporters: [otlphttp/chabagan]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, batch]
+      exporters: [otlphttp/chabagan]
+    metrics/self:
+      receivers: [prometheus]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/self]
