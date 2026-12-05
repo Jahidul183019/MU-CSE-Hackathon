@@ -101,7 +101,7 @@ Seeded demo accounts, as the statement allows (§2, production identity is out o
 | 7. Verify and close | Verification → Closure | Closure refused until the indicator has recovered; the closure records the error budget consumed |
 | 8. Part II | **Advanced analysis**, **Live data** | Scenarios I–Q on 72 h counters; upload real-format telemetry and compare it with the seed prediction (MATCH 17/17); LLM cross-check |
 | 9. Safety | Kill switch, autonomy level | The same action held at L2 and executed at L3; the kill switch stops an approved action |
-| 10. Self-observation | **Platform health** | The platform's own SLO, dead-man's switch and the three alerts (`GET /api/platform/alerts`) |
+| 10. Self-observation | **Platform health** | The platform's own SLO, dead-man's switch and the three alerts (`GET /api/platform/slo`) |
 
 ---
 
@@ -158,8 +158,8 @@ browser ──► nginx :8080 ──┬──► api-1 ──┐
 | Lifecycle (State) and history | `core/lifecycle`, `core/incident`; history is append-only and the state can be rebuilt from it (`incident/projection.go`) |
 | Revert saga (R11) | `core/saga` with the simulated Git host `adapters/remediation/gitpr` |
 | Bounded agent and guardrails (R15, R16) | `core/agent`, `core/incident/fixture_agent.go` |
-| Self-observation (R13) | `core/selfobs`: own SLO, dead-man's switch, three alerts |
-| Adapters | `adapters/reasoning/{claude,gemini,hedge,recorded,rules,fault,swap}`, `adapters/store/{postgres,memory}`, `adapters/remediation/{simcluster,gitpr}`, `adapters/telemetry/{fixture,fixtureports,otlpfixture,ingest}` |
+| Self-observation (R13) | `core/selfobs`: own SLO, dead-man's switch, three alerts (`platform_burn`, `worker_stall`, `selfheal_revert`) |
+| Adapters | `adapters/reasoning/{claude,gemini,hedge,recorded,rules,fault,swap}`, `adapters/store/{postgres,memory}`, `adapters/remediation/{simcluster,gitpr}`, `adapters/telemetry/{fixture,query,otlpfixture,ingest}` |
 
 More detail:
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), including the C4 context and container diagrams (§9.1);
@@ -200,12 +200,12 @@ Scenarios Q (prompt injection) and R (faulty model output from `fixtures/agentic
 | R1–R6 (Part I) and scenarios A–H | Implemented | `backend/test/workflow`, `scripts/acceptance_cp2.py` (51/51), `scripts/smoke_test.py` (28/28), Playwright (13/13) |
 | Section 13 additional checks | Implemented | `backend/test/workflow/part1_checks_test.go`, `backend/test/persistence/restart_test.go` |
 | R8 Observe, R10 Attribute, R11 Saga, R12 Verify | Implemented | `backend/test/advanced`, `test/core/{advanced,saga}`; matrix in [`backend/test/README.md`](backend/test/README.md) |
-| R13 Self-observation | Partly | Own SLO, metrics, logs, dead-man's switch and three alerts. **No own traces** |
+| R13 Self-observation | Partly | Own SLO, metrics, logs, dead-man's switch and the three §14B alerts with firing and clearing transitions. **No own traces** |
 | R14 Learn | Implemented | Calibration, post-incident review, reused operator corrections |
 | R15 Agent, R16 Guardrails | Implemented | Autonomy L0–L3, kill switch, recorded trajectories; scenarios Q and R |
 | R17 Two instances behind a load balancer | Implemented | `make failover-demo`, `make chaos` ([`docs/CHAOS_DRILL.md`](docs/CHAOS_DRILL.md)) |
 | R7 OpenTelemetry Collector | **Not built** | Telemetry is read from fixtures and the live-data ingest API |
-| R9 Evidence by query | Partly | Evidence opens by ID; the telemetry ports have a fixture adapter with a PromQL/LogQL-style selector. No live Prometheus, Loki or Tempo query |
+| R9 Evidence by query | Partly | `GET /api/advanced/scenarios/{id}/query?lang=promql\|logql\|traceql\|changes&q=...` answers PromQL, LogQL and TraceQL subsets through the four telemetry ports (`adapters/telemetry/query`) over seed and live datasets. No live Prometheus, Loki or Tempo backend |
 | Live data (real-format input) | Implemented | `POST /api/ingest/...`; [`docs/LIVE_DATA.md`](docs/LIVE_DATA.md) |
 
 Every claim is labelled implemented, simulated, measured or not tested in [`docs/RULES_OF_EVIDENCE.md`](docs/RULES_OF_EVIDENCE.md).
@@ -225,7 +225,7 @@ python3 scripts/acceptance_cp2.py --report   # scenarios A–H with organiser ta
 The full list of commands is in [`docs/qa/TESTING_COMMANDS.md`](docs/qa/TESTING_COMMANDS.md). Highlights:
 - the architecture test that enforces the hexagon;
 - unit tests for the safety guards and AI guardrails;
-- contract tests per telemetry port;
+- telemetry-port and evidence-by-query tests;
 - replay tests that rebuild incidents from their history;
 - one-wins concurrency tests on PostgreSQL;
 - the restart persistence test.
@@ -256,7 +256,7 @@ CI (`.github/workflows/`) runs tests, Compose, gitleaks, golangci-lint and govul
 |---|---|---|
 | Docker, Docker Compose | Runs the whole stack | Yes |
 | PostgreSQL 16, nginx 1.27 | Shared store, load balancer (container images, pinned) | Yes, via Compose |
-| Go 1.26 modules (`backend/go.mod`) | chi, pgx, golang-jwt, prometheus/client_golang, x/time, yaml.v3, Anthropic Go SDK | Yes, pinned |
+| Go 1.26.11 toolchain and modules (`backend/go.mod`) | chi, pgx, golang-jwt, prometheus/client_golang, x/time, yaml.v3, Anthropic Go SDK | Yes, pinned |
 | Node.js packages (`frontend/package-lock.json`) | React, Vite, Tailwind, shadcn/ui, TanStack Query, Recharts | Yes, pinned |
 | Anthropic API (Claude Haiku 4.5) | Live log reading | No: recorded and rules fallbacks |
 | Google Gemini API | Optional hedge | No |
@@ -267,12 +267,11 @@ CI (`.github/workflows/`) runs tests, Compose, gitleaks, golangci-lint and govul
 ## Known limitations
 
 - **R7 is not built.** There is no OpenTelemetry Collector pipeline. Telemetry comes from the organiser fixtures and the live-data ingest API.
-- **Evidence retrieval is not by live query (R9).** The telemetry ports have a fixture adapter only, with no Prometheus, Loki or Tempo adapter, and the workflow reads evidence bundles directly.
-- **The platform emits no traces of its own (R13).** It emits metrics, logs, its own SLO and three alerts. The alerts are evaluated when read, not on a timer.
+- **R9 queries run on the platform's own adapter,** not against live Prometheus, Loki or Tempo: the `query` adapter answers PromQL, LogQL and TraceQL subsets over the seed and live datasets.
+- **The platform emits no traces of its own (R13).** It emits metrics, logs, its own SLO and three alerts. Alerts are evaluated when the SLO report or `/metrics` is read, and each API instance keeps its own transition log in memory. The burn alert watches the platform's own API availability.
 - **Remediation is simulated.** It runs against a simulated cluster and a simulated Git host. Nothing touches a real cluster or repository, as the statement asks (§3).
 - **The restart test restarts the Go services in-process,** not the Docker containers. It needs `TEST_DATABASE_URL`.
 - **SLO history:** only the latest SLO configuration is stored as a row. Earlier settings are recoverable from each incident's history.
-- **CI is red on lint and govulncheck.** golangci-lint reports existing style issues. govulncheck reports Go standard-library advisories that Go 1.26.11 fixes.
 - **No load test or latency benchmark** was run; the statement doesn't require one (§16).
 
 The full list, with what each test does not cover, is in [`docs/RULES_OF_EVIDENCE.md`](docs/RULES_OF_EVIDENCE.md).
